@@ -1,4 +1,4 @@
-// Paging and index-count helpers for the unified list. Pure and synchronous: no I/O, no clock, no state.
+// Paging, count and order helpers for the unified list and its hosts. Pure and synchronous: no I/O, no clock, no state.
 // Classic script with a dual-mode export: `WorkQueueListPaging` in a browser, module.exports in node.
 (function () {
   'use strict';
@@ -38,7 +38,32 @@
     return { byKind: byKind, bySeverity: bySeverity };
   }
 
-  var api = { nextPageRequest: nextPageRequest, filterCountsFromIndex: filterCountsFromIndex };
+  // The counts of the host contract, from display rows (or a small index of them): {all, red, orange, yellow, muted}.
+  function countsOf(rows) {
+    var bySeverity = filterCountsFromIndex(rows).bySeverity;
+    return {
+      all: Array.isArray(rows) ? rows.length : 0,
+      red: bySeverity.red || 0,
+      orange: bySeverity.orange || 0,
+      yellow: bySeverity.yellow || 0,
+      muted: bySeverity.muted || 0
+    };
+  }
+
+  // What a host saves on reorderFeatures(moved): the ids in `moved` take, in their new order, the places those same ids
+  // held in `current` (the whole ranking). Every other id keeps its place; an id `current` does not have is not added.
+  function mergeFeatureOrder(current, moved) {
+    var ranking = Array.isArray(current) ? current : [];
+    var queue = (Array.isArray(moved) ? moved : []).filter(function (id, i, all) {
+      return ranking.indexOf(id) >= 0 && all.indexOf(id) === i;
+    });
+    var taken = new Set(queue);
+    var next = 0;
+    return ranking.map(function (id) { return taken.has(id) ? queue[next++] : id; });
+  }
+
+  var api = { nextPageRequest: nextPageRequest, filterCountsFromIndex: filterCountsFromIndex,
+              countsOf: countsOf, mergeFeatureOrder: mergeFeatureOrder };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.WorkQueueListPaging = api;
 })();

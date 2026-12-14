@@ -17,6 +17,7 @@ const { spawn } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const { buildRows } = require('../src/row-model.js');
+const { countsOf, mergeFeatureOrder } = require('../src/list-paging.js');
 
 const PAGE_LIMIT = 50;
 const SLOW_MS = 3000; // FF-3: a page request slower than this is a defect
@@ -41,6 +42,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 <script>
 let pending = 0; const waiting = [];
 window.__posted = [];
+window.__opened = [];
+window.__ran = [];
 // Time from opening the page to the first row on screen.
 new MutationObserver((changes, observer) => {
   if (document.querySelector('.row')) { window.__firstRowMs = Math.round(performance.now()); observer.disconnect(); }
@@ -61,9 +64,15 @@ window.__idle = () => new Promise((done) => {
   settle();
 });
 ListView.createListView({ root: document.getElementById('list'), pageLimit: ${PAGE_LIMIT} }, {
-  fetchIndex: () => get('/api/index'),
-  fetchPage: (offset, limit, severity) => get('/api/page?offset=' + offset + '&limit=' + limit + (severity ? '&severity=' + severity : '')),
-  postOrder: (ids) => { window.__posted.push(ids); return get('/api/order', { method: 'POST', body: JSON.stringify(ids) }); },
+  fetchCounts: () => get('/api/counts'),
+  fetchPage: (filter, offset, limit) => get('/api/page?offset=' + offset + '&limit=' + limit + (filter ? '&severity=' + filter : '')),
+  reorderFeatures: (ids) => { window.__posted.push(ids); return get('/api/order', { method: 'POST', body: JSON.stringify(ids) }); },
+  // Fixes carry two buttons, one of them with a long label; the second always fails.
+  rowActions: (row) => row.kind !== 'fix' ? [] : [
+    { label: 'Archive', run: (r) => { window.__ran.push(r.id); } },
+    { label: 'Discuss this fix with the grill before it is built', run: () => Promise.reject(new Error('stub')) },
+  ],
+  openRow: (row) => { window.__opened.push(row.id); },
 }).render();
 </script></body></html>`;
 
@@ -83,17 +92,16 @@ function createHost() {
       const type = file.endsWith('.css') ? 'text/css' : 'application/javascript';
       return fs.readFile(file, (err, data) => (err ? send(404, 'text/plain', 'not found') : send(200, type, data)));
     }
-    if (url.pathname === '/api/index') {
-      return json(buildRows({ rows: fixture }).rows.map((r) => ({ id: r.id, kind: r.kind, severity: r.severity })));
-    }
+    if (url.pathname === '/api/counts') return json(countsOf(buildRows({ rows: fixture }).rows));
     if (url.pathname === '/api/page') {
       const offset = Number(url.searchParams.get('offset'));
       const limit = Number(url.searchParams.get('limit'));
       const severity = url.searchParams.get('severity');
       host.requests.push({ offset, limit, severity });
       if (host.failNextPage) { host.failNextPage = false; return send(500, 'text/plain', 'stub failure'); }
-      const rows = buildRows({ rows: fixture }).rows.filter((r) => !severity || r.severity === severity);
-      return json(rows.slice(offset, offset + limit));
+      const all = buildRows({ rows: fixture }).rows;
+      const rows = all.filter((r) => !severity || r.severity === severity);
+      return json({ rows: rows.slice(offset, offset + limit), counts: countsOf(all) });
     }
     if (url.pathname === '/api/order') return json({ ok: true });
     return send(404, 'text/plain', 'not found');
@@ -233,7 +241,7 @@ async function main() {
     const firstRow = await js(`window.__firstRowMs - Math.round(performance.getEntriesByType('navigation')[0].requestStart)`);
     check('first rows on screen within 3 s of asking for the page', firstRow > 0 && firstRow <= SLOW_MS, { ms: firstRow });
     check('only one page of rows is asked for', host.requests.length === 1 && host.requests[0].limit === PAGE_LIMIT && host.requests[0].offset === 0, host.requests);
-    check('filter buttons carry counts from the index', /All 2000/.test(await text('[data-severity="none"]')) &&
+    check('filter buttons carry the order file counts', /All 2000/.test(await text('[data-severity="none"]')) &&
       /Critical 500/.test(await text('[data-severity="red"]')), await text('.filter-chips'));
     await checkWidth('on the first page');
     check('chips, Sort and Show more are at least 40 px', (await small('.filter-chip, .sort-toggle, .show-more')).length === 0,
@@ -248,15 +256,39 @@ async function main() {
     // Collapse and expand
     const parent = shown.find((r) => r.expanded === 'false');
     check('a parent in the first page starts collapsed', !!parent, parent);
-    await tap(`.row[data-id="${parent.id}"]`);
+    check('names, open/close and host buttons are at least 40 px', (await small('.row-name, .row-toggle, .row-action')).length === 0,
+      await small('.row-name, .row-toggle, .row-action'));
+    await tap(`.row[data-id="${parent.id}"] .row-toggle`);
     shown = await rows();
     const at = shown.findIndex((r) => r.id === parent.id);
     check('tapping the collapsed parent opens it', shown[at].expanded === 'true' && shown[at + 1].depth === 1, shown.slice(at, at + 3));
     await checkWidth('with a parent open');
     await shot('2-parent-open');
-    await tap(`.row[data-id="${parent.id}"]`);
+    // The empty part of the row, between its chip and its arrow. (A finger near the name lands on the name.)
+    const gap = await js(`(() => { const row = document.querySelector('.row[data-id="${parent.id}"]'); row.scrollIntoView({ block: 'center' });
+      const left = row.querySelector('.chip').getBoundingClientRect().right;
+      const toggle = row.querySelector('.row-toggle').getBoundingClientRect();
+      return { x: (left + toggle.left) / 2, y: toggle.top + toggle.height / 2, width: toggle.left - left }; })()`);
+    await js('window.__clicked = new Promise((done) => document.addEventListener("click", () => done(true), { once: true })), 0');
+    await touch('touchStart', { x: gap.x, y: gap.y });
+    await touch('touchEnd');
+    await js('window.__clicked');
+    await idle();
     shown = await rows();
-    check('tapping it again closes it', shown.find((r) => r.id === parent.id).expanded === 'false' && shown[at + 1].depth === 0);
+    check('tapping the empty part of the row closes it again', shown.find((r) => r.id === parent.id).expanded === 'false' && shown[at + 1].depth === 0 && (await js('window.__opened.length')) === 0, { gapPx: Math.round(gap.width) });
+
+    // The host's buttons and openRow
+    await tap(`.row[data-id="${parent.id}"] .row-name`);
+    check('tapping a name opens the row in the host', (await js('window.__opened.join()')) === parent.id, await js('window.__opened'));
+    const fix = shown.find((r) => r.kind === 'fix' && r.depth === 0);
+    await tap(`.row[data-id="${fix.id}"] .row-action[data-index="0"]`);
+    check('a host button runs for its row and does not open it',
+      (await js('window.__ran.join()')) === fix.id && (await js('window.__opened.length')) === 1, await js('window.__ran'));
+    await tap(`.row[data-id="${fix.id}"] .row-action[data-index="1"]`);
+    check('a failed host button says so on its row', /failed\./.test(await text(`.row[data-id="${fix.id}"] .row-error`)),
+      await text(`.row[data-id="${fix.id}"] .row-error`));
+    await checkWidth('with host buttons and a row error');
+    await shot('2b-host-buttons');
 
     // Show more fails, then Retry
     const before = shown.map((r) => r.id);
@@ -316,9 +348,13 @@ async function main() {
     };
     await drag(`.row[data-id="${features[1]}"] .drag-handle`, `.row[data-id="${features[0]}"] .row-number`);
     const posted = await js('window.__posted');
-    check('dragging a feature with a finger posts the new order of all features through the adapter',
-      posted.length === 1 && posted[0].length > features.length && posted[0][0] === features[1] && posted[0][1] === features[0],
+    check('dragging a feature with a finger sends the new order of the loaded features through the adapter',
+      posted.length === 1 && posted[0].length === features.length && posted[0][0] === features[1] && posted[0][1] === features[0],
       { posts: posted.length, ids: posted[0] && posted[0].length, first: posted[0] && posted[0].slice(0, 3) });
+    const ranking = buildRows({ rows: require('../test/fixtures/stub-rows.js') }).rows.filter((r) => r.kind === 'feature').map((r) => r.id);
+    const merged = mergeFeatureOrder(ranking, posted[0]);
+    check('merging it keeps every feature of the 2000 rows ranked', merged.length === ranking.length && new Set(merged).size === ranking.length &&
+      merged[0] === features[1] && merged[merged.length - 1] === ranking[ranking.length - 1], { all: ranking.length, sent: posted[0].length });
     shown = await rows();
     check('the dragged feature is now first', shown.filter((r) => r.kind === 'feature')[0].id === features[1]);
     const task = shown.find((r) => r.kind === 'task' && r.depth === 0);

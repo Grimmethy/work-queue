@@ -1,10 +1,11 @@
 {
   "name": "work-queue",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "One ranked work queue for every kind of task",
   "license": "MIT",
   "scripts": {
     "test": "node --test",
+    "vendor": "node scripts/vendor.js",
     "test:browser": "node browser-check/list-375.js"
   }
 }

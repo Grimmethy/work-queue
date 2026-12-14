@@ -143,15 +143,6 @@
   cursor: pointer;
 }
 
-.row[aria-expanded]::after {
-  content: "\25BE";
-  margin-left: auto;
-}
-
-.row[aria-expanded="false"]::after {
-  content: "\25B8";
-}
-
 .row[data-depth="1"] {
   padding-left: 28px;
 }
@@ -159,6 +150,66 @@
 .row-name {
   flex: 1 1 8em;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The name is the way into the host: only as wide as its text, so the rest of a parent row still opens and closes it. */
+button.row-name {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 40px;
+  min-height: 40px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.row-toggle {
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 40px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.row-actions {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.row-action {
+  min-width: 40px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+  font: inherit;
+  color: #1f2937;
+  background-color: #ffffff;
+  border: 1px solid #9ca3af;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.row-action:disabled {
+  color: #6b7280;
+  cursor: default;
+}
+
+.row-error {
+  color: #991b1b;
   overflow-wrap: anywhere;
 }
 

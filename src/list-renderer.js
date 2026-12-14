@@ -40,10 +40,24 @@
     return html;
   }
 
+  // The host's buttons and the row's last failure, or nothing.
+  function actionsHtml(actions, error) {
+    var html = '';
+    (actions || []).forEach(function (action, i) {
+      html += '<button type="button" class="row-action" data-action="row-action" data-index="' + i + '"' +
+        (action.busy ? ' disabled aria-busy="true"' : '') + '>' + escapeHtml(action.label) + '</button>';
+    });
+    if (error) html += '<span class="row-error" role="alert">' + escapeHtml(error) + '</span>';
+    return html ? '<span class="row-actions">' + html + '</span>' : '';
+  }
+
   // Render a single display row as HTML.
-  // row: { id, kind, parent, number, depth, severity, chip, reason, collapsed }
+  // row: { id, kind, parent, number, depth, severity, chip, reason, name, collapsed, hasChildren }
   // Uses severityOf and chipFor from WorkQueueRows to compute values if not provided.
-  function rowHtml(row) {
+  // parts (optional): { openable: the name is a button that opens the row, actions: [{label, busy}],
+  //                     error: a failure to say on the row, handle: the drag handle's HTML }
+  function rowHtml(row, parts) {
+    var extra = parts || {};
     var severity = row.severity !== undefined ? row.severity : severityOf(row);
     var chip = row.chip !== undefined ? row.chip : chipFor(severity, row, null);
     var severityClass = severity ? ' severity-' + severity : '';
@@ -52,12 +66,21 @@
     var name = typeof row.name === 'string' ? row.name : '';
     var html = '<div class="row' + severityClass + collapsedClass + draggableClass + '" data-id="' + escapeHtml(row.id) + '" data-kind="' + escapeHtml(row.kind) + '" data-depth="' + row.depth + '"' + (row.hasChildren ? ' aria-expanded="' + (row.collapsed ? 'false' : 'true') + '"' : '') + '>';
     html += '<span class="row-number">' + escapeHtml(row.number) + '</span>';
-    if (name) {
+    // A tap on a parent row opens and closes it, so a parent without a name still needs a way into the host.
+    if (extra.openable && (name || row.hasChildren)) {
+      html += '<button type="button" class="row-name" data-action="open">' + escapeHtml(name || 'Open') + '</button>';
+    } else if (name) {
       html += '<span class="row-name">' + escapeHtml(name) + '</span>';
     }
     if (chip) {
       html += '<span class="chip">' + escapeHtml(chip) + '</span>';
     }
+    if (row.hasChildren) {
+      html += '<button type="button" class="row-toggle" data-action="toggle" aria-label="' +
+        (row.collapsed ? 'Show items' : 'Hide items') + '">' + (row.collapsed ? '&#9656;' : '&#9662;') + '</button>';
+    }
+    html += actionsHtml(extra.actions, extra.error);
+    html += extra.handle || '';
     html += '</div>';
     return html;
   }
