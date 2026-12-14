@@ -102,3 +102,79 @@ test('the browser script defines globalThis.ListView when loaded without module'
   vm.runInContext(SOURCE, context);
   assert.strictEqual(typeof context.ListView.createListView, 'function');
 });
+
+test('filter chips show counts from the fetched index', async () => {
+  const rows = [
+    { id: 'f1', kind: 'feature', severity: 'red' },
+    { id: 'f2', kind: 'feature', severity: 'red' },
+    { id: 'f3', kind: 'task', severity: 'orange' },
+    { id: 'f4', kind: 'fix', severity: 'yellow' },
+  ];
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(rows));
+  await view.render();
+  assert.match(root.innerHTML, /filter-chips/);
+  assert.match(root.innerHTML, /Critical.*2/);
+  assert.match(root.innerHTML, /Blocking.*1/);
+  assert.match(root.innerHTML, /Friction.*1/);
+  assert.match(root.innerHTML, /All.*4/);
+});
+
+test('tapping a filter chip filters rows by severity, All clears it', async () => {
+  const rows = [
+    { id: 'f1', kind: 'feature', severity: 'red' },
+    { id: 'f2', kind: 'feature', severity: 'orange' },
+    { id: 'f3', kind: 'feature', severity: 'red' },
+  ];
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(rows));
+  await view.render();
+  assert.match(root.innerHTML, /data-id="f1"/);
+  assert.match(root.innerHTML, /data-id="f2"/);
+  assert.match(root.innerHTML, /data-id="f3"/);
+  const redTarget = { getAttribute: (n) => (n === 'data-severity' ? 'red' : null), parentNode: root };
+  root.listeners.click({ target: redTarget });
+  assert.match(root.innerHTML, /data-id="f1"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="f2"/);
+  assert.match(root.innerHTML, /data-id="f3"/);
+  const allTarget = { getAttribute: (n) => (n === 'data-severity' ? 'none' : null), parentNode: root };
+  root.listeners.click({ target: allTarget });
+  assert.match(root.innerHTML, /data-id="f1"/);
+  assert.match(root.innerHTML, /data-id="f2"/);
+  assert.match(root.innerHTML, /data-id="f3"/);
+});
+
+test('Show more fetches the next page and appends rows', async () => {
+  const allRows = [
+    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f2', kind: 'feature', parent: null, number: '2', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f3', kind: 'feature', parent: null, number: '3', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f4', kind: 'feature', parent: null, number: '4', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+  ];
+  const fetchCalls = [];
+  const root = stubRoot();
+  const adapter = {
+    fetchIndex: async () => allRows,
+    fetchPage: async (offset, limit) => {
+      fetchCalls.push({ offset, limit });
+      return allRows.slice(offset, offset + limit);
+    },
+    postOrder: () => Promise.resolve(),
+  };
+  const view = createListView({ root, pageLimit: 2 }, adapter);
+  await view.render();
+  assert.match(root.innerHTML, /data-id="f1"/);
+  assert.match(root.innerHTML, /data-id="f2"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="f3"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="f4"/);
+  assert.match(root.innerHTML, /data-action="show-more"/);
+  const showMoreTarget = { getAttribute: (n) => (n === 'data-action' ? 'show-more' : null), parentNode: root };
+  root.listeners.click({ target: showMoreTarget });
+  // Wait for the async fetch to complete
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.match(root.innerHTML, /data-id="f3"/);
+  assert.match(root.innerHTML, /data-id="f4"/);
+  assert.strictEqual(fetchCalls.length, 2);
+  assert.deepStrictEqual(fetchCalls[0], { offset: 0, limit: 2 });
+  assert.deepStrictEqual(fetchCalls[1], { offset: 2, limit: 2 });
+});

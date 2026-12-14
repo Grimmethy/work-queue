@@ -54,7 +54,8 @@
 
 .filter-chip,
 .drag-handle,
-.retry {
+.retry,
+.show-more {
   min-height: 40px;
   min-width: 40px;
   max-width: 100%;

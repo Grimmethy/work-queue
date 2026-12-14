@@ -31,7 +31,8 @@
       throw new Error('createListView: host.pageLimit must be a positive integer');
     }
 
-    var state = { rows: [], total: 0, more: false, status: 'idle', message: '' };
+    var state = { rows: [], total: 0, more: false, status: 'idle', message: '',
+                  index: [], counts: { byKind: {}, bySeverity: {} }, activeSeverity: null };
     var seq = 0;        // a newer refresh makes older replies stale
     var dragging = null;
 
@@ -43,10 +44,19 @@
         return '<div class="list-status failed" role="alert">' + state.message +
           ' <button type="button" class="retry" data-action="retry">Retry</button></div>';
       }
-      var text = state.more
-        ? 'Showing first ' + state.rows.length + ' of ' + state.total
-        : state.total + ' rows';
-      return '<div class="list-status idle">' + text + '</div>';
+      if (state.more) {
+        return '<div class="list-status idle">' +
+          'Showing first ' + state.rows.length + ' of ' + state.total +
+          ' <button type="button" class="show-more" data-action="show-more">Show more</button></div>';
+      }
+      return '<div class="list-status idle">' + state.total + ' rows</div>';
+    }
+
+    function chipsHtml() {
+      if (state.status === 'loading' || state.status === 'failed') return '';
+      var displayCounts = Object.assign({}, state.counts.bySeverity);
+      displayCounts['none'] = state.total;
+      return Renderer.filterChipsHtml(displayCounts, state.activeSeverity);
     }
 
     // A parent starts from the row model's `collapsed` and keeps the tapped choice across repaints.
@@ -63,7 +73,9 @@
 
     // Only feature rows get a drag handle; tasks and fixes render exactly as the renderer builds them.
     function rowsHtml() {
-      return state.rows.filter(isShown).map(function (row) {
+      return state.rows.filter(isShown).filter(function (row) {
+        return !state.activeSeverity || row.severity === state.activeSeverity;
+      }).map(function (row) {
         var view = row.hasChildren ? Object.assign({}, row, { collapsed: !isExpanded(row) }) : row;
         var html = Renderer.rowHtml(view);
         if (!Renderer.dragable(row)) return html;
@@ -72,13 +84,14 @@
     }
 
     function paint() {
-      host.root.innerHTML = statusHtml() + '<div class="list-rows">' + rowsHtml() + '</div>';
+      host.root.innerHTML = chipsHtml() + statusHtml() + '<div class="list-rows">' + rowsHtml() + '</div>';
     }
 
     // Loads the index and the first page. On failure the previous rows stay on screen.
     function refresh() {
       var mine = ++seq;
       state.status = 'loading';
+      state.activeSeverity = null;
       paint();
       return Promise.resolve()
         .then(function () { return adapter.fetchIndex(); })
@@ -88,7 +101,8 @@
             return {
               total: total,
               more: Paging.nextPageRequest({ offset: 0, limit: limit }, total).limit > 0,
-              rows: Array.isArray(rows) ? rows : []
+              rows: Array.isArray(rows) ? rows : [],
+              index: index
             };
           });
         })
@@ -97,6 +111,8 @@
           state.rows = result.rows;
           state.total = result.total;
           state.more = result.more;
+          state.index = result.index;
+          state.counts = Paging.filterCountsFromIndex(result.index);
           state.status = 'idle';
           state.message = '';
           paint();
@@ -104,6 +120,21 @@
           if (mine !== seq) return;
           state.status = 'failed';
           state.message = 'Could not load the list.';
+          paint();
+        });
+    }
+
+    function fetchNextPage() {
+      if (state.rows.length >= state.total) return Promise.resolve();
+      var next = { offset: state.rows.length, limit: limit };
+      state.status = 'loading';
+      paint();
+      return Promise.resolve(adapter.fetchPage(next.offset, next.limit))
+        .then(function (rows) {
+          var appended = Array.isArray(rows) ? rows : [];
+          state.rows = state.rows.concat(appended);
+          state.more = state.rows.length < state.total;
+          state.status = 'idle';
           paint();
         });
     }
@@ -165,7 +196,18 @@
     });
     host.root.addEventListener('click', function (e) {
       if (attr(e.target, 'data-action') === 'retry') { refresh(); return; }
+      if (attr(e.target, 'data-action') === 'show-more') { fetchNextPage(); return; }
       if (attr(e.target, 'data-drag-handle')) return;
+      var chip = null;
+      for (var c = e.target; c && c !== host.root; c = c.parentNode) {
+        if (attr(c, 'data-severity') !== null) { chip = c; break; }
+      }
+      if (chip) {
+        var severity = attr(chip, 'data-severity');
+        state.activeSeverity = severity === 'none' ? null : severity;
+        paint();
+        return;
+      }
       var row = findRow(rowIdOf(e.target));
       if (!row || !row.hasChildren) return;
       expanded[row.id] = !isExpanded(row);

@@ -140,7 +140,7 @@
     return { rows: list, note: note };
   }
 
-  var api = { buildRows: buildRows, severityOf: severityOf };
+  var api = { buildRows: buildRows, severityOf: severityOf, chipFor: chipFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.WorkQueueRows = api;
 })();
