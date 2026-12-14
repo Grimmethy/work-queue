@@ -173,6 +173,18 @@ test('tapping a filter chip filters rows by severity, All clears it', async () =
   assert.match(root.innerHTML, /data-id="f3"/);
 });
 
+test('list rows show severity colours and are at least 40px tall', () => {
+  const cssSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'list-view.css'), 'utf8');
+  assert.match(cssSource, /\.severity-red\s*\{[^}]*background-color:/);
+  assert.match(cssSource, /\.severity-orange\s*\{[^}]*background-color:/);
+  assert.match(cssSource, /\.severity-yellow\s*\{[^}]*background-color:/);
+  assert.match(cssSource, /\.severity-muted\s*\{[^}]*background-color:/);
+  assert.match(cssSource, /\.row\s*\{[^}]*min-height:\s*40px/);
+  assert.match(cssSource, /\.row\s+\.chip\s*\{[^}]*background-color:/);
+  assert.match(cssSource, /\.row\s+\.chip\s*\{[^}]*padding:/);
+  assert.match(cssSource, /\.row\s+\.chip\s*\{[^}]*border-radius:/);
+});
+
 test('Show more fetches the next page and appends rows', async () => {
   const allRows = [
     { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },

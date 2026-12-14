@@ -30,18 +30,44 @@
   min-width: 0;
   overflow-wrap: break-word;
   word-break: normal;
+  min-height: 40px;
 }
 
-.row-number,
-.row .chip,
-.drag-handle {
-  min-width: 0;
-  overflow-wrap: break-word;
+.severity-red {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+
+.severity-orange {
+  background-color: #ffedd5;
+  color: #9a3412;
+}
+
+.severity-yellow {
+  background-color: #fef9c3;
+  color: #854d0e;
+}
+
+.severity-muted {
+  background-color: #f3f4f6;
+  color: #374151;
 }
 
 .row .chip {
   flex: 0 1 auto;
   max-width: 100%;
+  background-color: #e5e7eb;
+  color: #1f2937;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.row-number,
+.drag-handle {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .filter-chips {
