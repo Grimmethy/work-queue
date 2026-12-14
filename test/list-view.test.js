@@ -219,3 +219,71 @@ test('Show more fetches the next page and appends rows', async () => {
   assert.deepStrictEqual(fetchCalls[0], { offset: 0, limit: 2 });
   assert.deepStrictEqual(fetchCalls[1], { offset: 2, limit: 2 });
 });
+
+function pagingHarness(mode) {
+  const allRows = [
+    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f2', kind: 'feature', parent: null, number: '2', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f3', kind: 'feature', parent: null, number: '3', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+    { id: 'f4', kind: 'feature', parent: null, number: '4', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+  ];
+  const fetchCalls = [];
+  let indexCalls = 0;
+  let failing = false;
+  const root = stubRoot();
+  const adapter = {
+    fetchIndex: async () => { indexCalls++; return allRows; },
+    fetchPage: (offset, limit) => {
+      fetchCalls.push({ offset, limit });
+      if (failing) {
+        if (mode === 'throw') throw new Error('page down');
+        return Promise.reject(new Error('page down'));
+      }
+      return Promise.resolve(allRows.slice(offset, offset + limit));
+    },
+    postOrder: () => Promise.resolve(),
+  };
+  const view = createListView({ root, pageLimit: 2 }, adapter);
+  return {
+    root, view, fetchCalls,
+    indexCalls: () => indexCalls,
+    setFailing: (value) => { failing = value; },
+  };
+}
+
+function actionTarget(action, root) {
+  return { getAttribute: (n) => (n === 'data-action' ? action : null), parentNode: root };
+}
+
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function assertFailedShowMoreThenRetry(mode) {
+  const h = pagingHarness(mode);
+  await h.view.render();
+  h.setFailing(true);
+  h.root.listeners.click({ target: actionTarget('show-more', h.root) });
+  await flush();
+  assert.match(h.root.innerHTML, /class="retry"/);
+  assert.match(h.root.innerHTML, /Could not load more rows\./);
+  assert.match(h.root.innerHTML, /data-id="f1"/);
+  assert.match(h.root.innerHTML, /data-id="f2"/);
+  assert.doesNotMatch(h.root.innerHTML, /data-id="f3"/);
+  h.setFailing(false);
+  h.root.listeners.click({ target: actionTarget('retry', h.root) });
+  await flush();
+  assert.deepStrictEqual(h.fetchCalls.slice(1), [{ offset: 2, limit: 2 }, { offset: 2, limit: 2 }]);
+  assert.match(h.root.innerHTML, /data-id="f3"/);
+  assert.match(h.root.innerHTML, /data-id="f4"/);
+  assert.doesNotMatch(h.root.innerHTML, /class="retry"/);
+  assert.strictEqual(h.indexCalls(), 1);
+}
+
+test('a failed Show more keeps the rows and offers Retry', async () => {
+  await assertFailedShowMoreThenRetry('throw');
+});
+
+test('a rejected Show more keeps the rows and offers Retry', async () => {
+  await assertFailedShowMoreThenRetry('reject');
+});

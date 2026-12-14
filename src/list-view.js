@@ -120,6 +120,7 @@
           if (mine !== seq) return;
           state.status = 'failed';
           state.message = 'Could not load the list.';
+          state.failedAction = 'refresh';
           paint();
         });
     }
@@ -129,12 +130,20 @@
       var next = { offset: state.rows.length, limit: limit };
       state.status = 'loading';
       paint();
-      return Promise.resolve(adapter.fetchPage(next.offset, next.limit))
+      return Promise.resolve()
+        .then(function () { return adapter.fetchPage(next.offset, next.limit); })
         .then(function (rows) {
           var appended = Array.isArray(rows) ? rows : [];
           state.rows = state.rows.concat(appended);
           state.more = state.rows.length < state.total;
           state.status = 'idle';
+          state.failedAction = null;
+          paint();
+        }, function () {
+          // The rows already shown stay; Retry asks for the same page again.
+          state.status = 'failed';
+          state.message = 'Could not load more rows.';
+          state.failedAction = 'more';
           paint();
         });
     }
@@ -173,6 +182,7 @@
           state.rows = previous;
           state.status = 'failed';
           state.message = 'Could not save the new order.';
+          state.failedAction = 'drop';
           paint();
         });
     }
@@ -201,7 +211,7 @@
       if (from && to) drop(from, to);
     });
     host.root.addEventListener('click', function (e) {
-      if (attr(e.target, 'data-action') === 'retry') { refresh(); return; }
+      if (attr(e.target, 'data-action') === 'retry') { if (state.failedAction === 'more') fetchNextPage(); else refresh(); return; }
       if (attr(e.target, 'data-action') === 'show-more') { fetchNextPage(); return; }
       if (attr(e.target, 'data-drag-handle')) return;
       var chip = null;
