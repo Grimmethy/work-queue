@@ -1,0 +1,74 @@
+/* Phone layout for the work-queue list at a 375 px viewport.
+   Selectors match the classes emitted by src/list-renderer.js and src/list-view.js. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.list-rows,
+.list-status,
+.children-container {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.list-rows {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.row-number,
+.row .chip,
+.drag-handle {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.row .chip {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.filter-chip,
+.drag-handle,
+.retry {
+  min-height: 40px;
+  min-width: 40px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  overflow-wrap: break-word;
+}
+
+.filter-chip .count {
+  margin-left: 4px;
+}
+
+.list-status {
+  overflow-wrap: break-word;
+}
