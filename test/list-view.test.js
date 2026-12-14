@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const { createListView } = require('../src/list-view.js');
+const { countsOf, mergeFeatureOrder } = require('../src/list-paging.js');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'list-view.js'), 'utf8');
 
@@ -25,14 +26,20 @@ function stubRoot() {
   };
 }
 
+// The counts a host reads from its order file.
+const counts = (rows) => countsOf(rows);
+const slice = (rows, severity, offset, limit) =>
+  ({ rows: rows.filter((r) => !severity || r.severity === severity).slice(offset, offset + limit), counts: counts(rows) });
+
 function stubAdapter(rows) {
-  const calls = { postOrder: [] };
+  const calls = { reorder: [], open: [] };
   return {
     calls,
-    fetchIndex: async () => rows,
-    fetchPage: async (offset, limit, severity) =>
-      rows.filter((r) => !severity || r.severity === severity).slice(offset, offset + limit),
-    postOrder: (ids) => { calls.postOrder.push(ids.slice()); return Promise.resolve(); },
+    fetchCounts: async () => counts(rows),
+    fetchPage: async (severity, offset, limit) => slice(rows, severity, offset, limit),
+    reorderFeatures: (ids) => { calls.reorder.push(ids.slice()); return Promise.resolve(); },
+    rowActions: () => [],
+    openRow: (row) => { calls.open.push(row.id); },
   };
 }
 
@@ -47,22 +54,22 @@ function tap(root, attrs) {
   root.listeners.click({ target: el(attrs, root) });
 }
 
-test('a feature drop calls postOrder with the new feature order', async () => {
+test('a feature drop calls reorderFeatures with the new feature order', async () => {
   const adapter = stubAdapter(ROWS);
   const view = createListView({ root: stubRoot(), pageLimit: 50 }, adapter);
   await view.render();
   await view.drop('f1', 'f3');
-  assert.strictEqual(adapter.calls.postOrder.length, 1);
-  assert.deepStrictEqual(adapter.calls.postOrder[0], ['f2', 'f1', 'f3']);
+  assert.strictEqual(adapter.calls.reorder.length, 1);
+  assert.deepStrictEqual(adapter.calls.reorder[0], ['f2', 'f1', 'f3']);
 });
 
-test('a task drop does not call postOrder', async () => {
+test('a task drop does not call reorderFeatures', async () => {
   const adapter = stubAdapter(ROWS);
   const view = createListView({ root: stubRoot(), pageLimit: 50 }, adapter);
   await view.render();
   const result = await view.drop('t1', 'f2');
   assert.strictEqual(result, false);
-  assert.strictEqual(adapter.calls.postOrder.length, 0);
+  assert.strictEqual(adapter.calls.reorder.length, 0);
 });
 
 test('only feature rows get a drag handle, and only in Sort mode', async () => {
@@ -81,7 +88,7 @@ test('a failed fetch shows an inline error with Retry and keeps the previous row
   const adapter = stubAdapter(ROWS);
   const view = createListView({ root, pageLimit: 50 }, adapter);
   await view.render();
-  adapter.fetchIndex = async () => { throw new Error('boom'); };
+  adapter.fetchCounts = async () => { throw new Error('boom'); };
   await view.render();
   assert.match(root.innerHTML, /class="retry"/);
   assert.match(root.innerHTML, /data-id="f1"/);
@@ -114,11 +121,11 @@ test('a touch drop releases over the feature row under the pointer, not the hand
   root.ownerDocument = { elementFromPoint: (x, y) => (x === 120 && y === 300 ? f3 : null) };
   root.listeners.pointerdown({ target: handle });
   root.listeners.pointerup({ target: handle, clientX: 120, clientY: 300 });
-  assert.strictEqual(adapter.calls.postOrder.length, 1);
-  assert.deepStrictEqual(adapter.calls.postOrder[0], ['f2', 'f1', 'f3']);
+  assert.strictEqual(adapter.calls.reorder.length, 1);
+  assert.deepStrictEqual(adapter.calls.reorder[0], ['f2', 'f1', 'f3']);
 });
 
-test('a touch drop released over a task row does not call postOrder', async () => {
+test('a touch drop released over a task row does not call reorderFeatures', async () => {
   const adapter = stubAdapter(ROWS);
   const root = stubRoot();
   const view = createListView({ root, pageLimit: 50 }, adapter);
@@ -129,7 +136,7 @@ test('a touch drop released over a task row does not call postOrder', async () =
   root.ownerDocument = { elementFromPoint: () => t1 };
   root.listeners.pointerdown({ target: handle });
   root.listeners.pointerup({ target: handle, clientX: 5, clientY: 5 });
-  assert.strictEqual(adapter.calls.postOrder.length, 0);
+  assert.strictEqual(adapter.calls.reorder.length, 0);
 });
 
 test('the view source has no timers and no while loops', () => {
@@ -210,13 +217,10 @@ test('Show more fetches the next page and appends rows', async () => {
   ];
   const fetchCalls = [];
   const root = stubRoot();
-  const adapter = {
-    fetchIndex: async () => allRows,
-    fetchPage: async (offset, limit) => {
-      fetchCalls.push({ offset, limit });
-      return allRows.slice(offset, offset + limit);
-    },
-    postOrder: () => Promise.resolve(),
+  const adapter = stubAdapter(allRows);
+  adapter.fetchPage = async (severity, offset, limit) => {
+    fetchCalls.push({ offset, limit });
+    return slice(allRows, severity, offset, limit);
   };
   const view = createListView({ root, pageLimit: 2 }, adapter);
   await view.render();
@@ -248,10 +252,10 @@ function pagedAdapter(rows) {
   const page = adapter.fetchPage;
   adapter.requests = [];
   adapter.fail = null;
-  adapter.fetchPage = (offset, limit, severity) => {
+  adapter.fetchPage = (severity, offset, limit) => {
     adapter.requests.push(severity ? [offset, limit, severity] : [offset, limit]);
     if (adapter.fail) return adapter.fail();
-    return page(offset, limit, severity);
+    return page(severity, offset, limit);
   };
   return adapter;
 }
@@ -338,12 +342,13 @@ test('a late reply for an earlier filter is ignored', async () => {
   adapter.fail = null;
   tap(root, { 'data-severity': 'red' });
   await settle();
-  release(many(2, () => ({ severity: 'red' }))); // would pass the filter if it were appended
+  const late = many(2, () => ({ severity: 'red' }));
+  release({ rows: late, counts: counts(late) }); // would pass the filter if it were appended
   await settle();
   assert.deepStrictEqual(shownIds(root), ['f4']);
 });
 
-test('the filter buttons appear as soon as the index is here, before the first page', async () => {
+test('the filter buttons appear as soon as the counts are here, before the first page', async () => {
   const root = stubRoot();
   const adapter = pagedAdapter(many(3));
   adapter.fail = () => new Promise(() => {});
@@ -391,16 +396,17 @@ test('turning Sort on leaves the severity filter; choosing a filter turns Sort o
   assert.doesNotMatch(root.innerHTML, /data-drag-handle/);
 });
 
-test('a drop posts the order of every feature in the index, and a second drop builds on the first', async () => {
+test('a drop sends the loaded features only, and merging them keeps the rank of every feature not loaded', async () => {
   const adapter = pagedAdapter(many(5));
   const view = createListView({ root: stubRoot(), pageLimit: 3 }, adapter);
   await view.render();
   await view.drop('f3', 'f1');
   await view.drop('f2', 'f3');
-  assert.deepStrictEqual(adapter.calls.postOrder, [
-    ['f3', 'f1', 'f2', 'f4', 'f5'],
-    ['f2', 'f3', 'f1', 'f4', 'f5'],
-  ]);
+  assert.deepStrictEqual(adapter.calls.reorder, [['f3', 'f1', 'f2'], ['f2', 'f3', 'f1']]);
+  const ranking = ['f1', 'f2', 'f3', 'f4', 'f5'];
+  const first = mergeFeatureOrder(ranking, adapter.calls.reorder[0]);
+  assert.deepStrictEqual(first, ['f3', 'f1', 'f2', 'f4', 'f5']);
+  assert.deepStrictEqual(mergeFeatureOrder(first, adapter.calls.reorder[1]), ['f2', 'f3', 'f1', 'f4', 'f5']);
 });
 
 test('a moved feature takes its children and blocking fix with it, and numbers follow', async () => {
@@ -426,17 +432,17 @@ test('a moved feature takes its children and blocking fix with it, and numbers f
 test('a rejected save restores the order, and Retry saves it again', async () => {
   const root = stubRoot();
   const adapter = stubAdapter(many(3));
-  const save = adapter.postOrder;
-  adapter.postOrder = () => Promise.reject(new Error('boom'));
+  const save = adapter.reorderFeatures;
+  adapter.reorderFeatures = () => Promise.reject(new Error('boom'));
   const view = createListView({ root }, adapter);
   await view.render();
   await view.drop('f3', 'f1');
   assert.deepStrictEqual(shownIds(root), ['f1', 'f2', 'f3']);
   assert.match(root.innerHTML, /Could not save the new order\./);
-  adapter.postOrder = save;
+  adapter.reorderFeatures = save;
   tap(root, { 'data-action': 'retry' });
   await settle();
-  assert.deepStrictEqual(adapter.calls.postOrder, [['f3', 'f1', 'f2']]);
+  assert.deepStrictEqual(adapter.calls.reorder, [['f3', 'f1', 'f2']]);
   assert.deepStrictEqual(shownIds(root), ['f3', 'f1', 'f2']);
 });
 
@@ -457,10 +463,10 @@ test('a release on the end line ranks the feature last; an abandoned or cancelle
   root.listeners.pointerdown({ target: handle });
   root.listeners.pointerdown({ target: row('f2') });
   root.listeners.pointerup({ target: row('f2'), clientX: 1, clientY: 1 });
-  assert.deepStrictEqual(adapter.calls.postOrder, []);
+  assert.deepStrictEqual(adapter.calls.reorder, []);
   root.listeners.pointerdown({ target: handle });
   root.listeners.pointerup({ target: handle, clientX: 1, clientY: 1 });
-  assert.deepStrictEqual(adapter.calls.postOrder, [['f2', 'f3', 'f1']]);
+  assert.deepStrictEqual(adapter.calls.reorder, [['f2', 'f3', 'f1']]);
 });
 
 test('the end line is offered only when every row is loaded', async () => {
@@ -500,43 +506,36 @@ test('a second tap on Show more while a page is loading asks once', async () => 
 
 test('after a rejected save the next drop starts from the saved order', async () => {
   const adapter = stubAdapter(many(3));
-  const save = adapter.postOrder;
-  adapter.postOrder = () => Promise.reject(new Error('boom'));
+  const save = adapter.reorderFeatures;
+  adapter.reorderFeatures = () => Promise.reject(new Error('boom'));
   const view = createListView({ root: stubRoot() }, adapter);
   await view.render();
   await view.drop('f3', 'f1');
-  adapter.postOrder = save;
+  adapter.reorderFeatures = save;
   await view.drop('f2', 'f1');
-  assert.deepStrictEqual(adapter.calls.postOrder, [['f2', 'f1', 'f3']]);
+  assert.deepStrictEqual(adapter.calls.reorder, [['f2', 'f1', 'f3']]);
 });
 
 function pagingHarness(mode) {
-  const allRows = [
-    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
-    { id: 'f2', kind: 'feature', parent: null, number: '2', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
-    { id: 'f3', kind: 'feature', parent: null, number: '3', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
-    { id: 'f4', kind: 'feature', parent: null, number: '4', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
-  ];
+  const allRows = many(4);
   const fetchCalls = [];
-  let indexCalls = 0;
+  let countCalls = 0;
   let failing = false;
   const root = stubRoot();
-  const adapter = {
-    fetchIndex: async () => { indexCalls++; return allRows; },
-    fetchPage: (offset, limit) => {
-      fetchCalls.push({ offset, limit });
-      if (failing) {
-        if (mode === 'throw') throw new Error('page down');
-        return Promise.reject(new Error('page down'));
-      }
-      return Promise.resolve(allRows.slice(offset, offset + limit));
-    },
-    postOrder: () => Promise.resolve(),
+  const adapter = stubAdapter(allRows);
+  adapter.fetchCounts = async () => { countCalls++; return counts(allRows); };
+  adapter.fetchPage = (severity, offset, limit) => {
+    fetchCalls.push({ offset, limit });
+    if (failing) {
+      if (mode === 'throw') throw new Error('page down');
+      return Promise.reject(new Error('page down'));
+    }
+    return Promise.resolve(slice(allRows, severity, offset, limit));
   };
   const view = createListView({ root, pageLimit: 2 }, adapter);
   return {
     root, view, fetchCalls,
-    indexCalls: () => indexCalls,
+    countCalls: () => countCalls,
     setFailing: (value) => { failing = value; },
   };
 }
@@ -567,7 +566,7 @@ async function assertFailedShowMoreThenRetry(mode) {
   assert.match(h.root.innerHTML, /data-id="f3"/);
   assert.match(h.root.innerHTML, /data-id="f4"/);
   assert.doesNotMatch(h.root.innerHTML, /class="retry"/);
-  assert.strictEqual(h.indexCalls(), 1);
+  assert.strictEqual(h.countCalls(), 1);
 }
 
 test('a failed Show more keeps the rows and offers Retry', async () => {

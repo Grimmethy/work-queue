@@ -3,11 +3,14 @@
 // Reads no page globals: the host supplies its root element, its page size and the adapter.
 // No timers and no loops: the list changes only on render(), a tap, or a completed drop.
 //
-// Adapter (each call may return a value or a promise):
-//   fetchIndex()                      every row of the list in rank order, small: {id, kind, severity}.
-//   fetchPage(offset, limit)          that slice of the display rows (what WorkQueueRows.buildRows returns).
-//   fetchPage(offset, limit, severity) the same slice taken from the rows of one severity only.
-//   postOrder(featureIds)             save the order of ALL features, as listed by the index.
+// The host adapter contract. All five functions are required; README.md has the full types.
+//   fetchPage(filter, offset, limit)  {rows, counts}: that slice of the display rows (what WorkQueueRows.buildRows
+//                                     returns) that pass `filter` (null, or one severity), plus the order file's counts.
+//   fetchCounts()                     the counts alone, from a small index, so the filter buttons appear at once.
+//   reorderFeatures(order)            save a new order of features only: the loaded feature ids, best first.
+//   rowActions(row)                   the buttons the host offers on a row: [{label, run(row)}].
+//   openRow(row)                      open the row in the host.
+// fetchPage, fetchCounts, reorderFeatures, openRow and run may return a value or a promise; rowActions returns at once.
 (function () {
   'use strict';
 
@@ -18,6 +21,8 @@
     ? globalThis.WorkQueueListPaging
     : require('./list-paging.js');
 
+  var ADAPTER_CALLS = ['fetchPage', 'fetchCounts', 'reorderFeatures', 'rowActions', 'openRow'];
+  var SEVERITY_COUNTS = ['red', 'orange', 'yellow', 'muted'];
   var PAGE_SIZE = 50;
   var HANDLE_HTML = '<span class="drag-handle" data-drag-handle="1" aria-label="Drag to rank">&#8942;</span>';
 
@@ -30,18 +35,34 @@
     return new Promise(function (resolve) { resolve(fn()); });
   }
 
-  // A reply that is not a list of rows is a failed fetch: the rows on screen stay.
-  function list(value) {
-    if (!Array.isArray(value)) throw new Error('adapter reply is not a list');
+  function isCount(value) {
+    return Number.isInteger(value) && value >= 0;
+  }
+
+  // Counts that are not whole numbers are a failed fetch: they are written into the filter buttons.
+  function asCounts(value) {
+    if (!value || typeof value !== 'object' || !isCount(value.all) ||
+        !SEVERITY_COUNTS.every(function (key) { return value[key] === undefined || isCount(value[key]); })) {
+      throw new Error('adapter reply has no usable counts');
+    }
     return value;
+  }
+
+  // A reply that is not a page of rows with counts is a failed fetch: the rows on screen stay.
+  function asPage(value) {
+    if (!value || !Array.isArray(value.rows)) throw new Error('adapter reply has no list of rows');
+    return { rows: value.rows, counts: asCounts(value.counts) };
   }
 
   // host: { root, pageLimit } -- root is the element to render into; pageLimit defaults to 50 rows.
   function createListView(host, adapter) {
     if (!host || !host.root) throw new Error('createListView: host.root is required');
-    if (!adapter || typeof adapter.fetchIndex !== 'function' ||
-        typeof adapter.fetchPage !== 'function' || typeof adapter.postOrder !== 'function') {
-      throw new Error('createListView: adapter needs fetchIndex, fetchPage and postOrder');
+    // A missing adapter function is named on the screen and in the error; no list is drawn and nothing is fetched.
+    var missing = ADAPTER_CALLS.filter(function (name) { return !adapter || typeof adapter[name] !== 'function'; });
+    if (missing.length) {
+      var message = 'The work queue cannot start: the host adapter is missing ' + missing.join(', ') + '.';
+      host.root.innerHTML = '<div class="list-status failed" role="alert">' + message + '</div>';
+      throw new Error(message);
     }
     var limit = host.pageLimit === undefined ? PAGE_SIZE : host.pageLimit;
     if (!(Number.isInteger(limit) && limit > 0)) {
@@ -50,20 +71,26 @@
 
     var state = {
       rows: [], total: 0, more: false,
-      index: null, counts: { byKind: {}, bySeverity: {} },
+      counts: null,           // the last counts read, or null before the first
       activeSeverity: null,   // the filter the rows on screen belong to
       wantedSeverity: null,   // the filter being loaded
       loading: null,          // null, 'list' (first page) or 'page' (next page)
       error: null,            // { message, where: 'top'|'bottom', retry }
-      sorting: false
+      sorting: false,
+      busy: {},               // row actions that are running, by row id and label
+      rowErrors: {}           // the last failed open or action of a row, by row id
     };
+    var actionsShown = {};    // the buttons on screen, by row id: a tap runs what was drawn
     var seq = 0;        // a newer request makes older replies stale
     var dragging = null;
 
     function fetchRows(offset, severity) {
-      return call(function () {
-        return severity ? adapter.fetchPage(offset, limit, severity) : adapter.fetchPage(offset, limit);
-      }).then(list);
+      return call(function () { return adapter.fetchPage(severity, offset, limit); }).then(asPage);
+    }
+
+    // How many rows the current filter has, by the last counts read.
+    function totalOf(severity) {
+      return severity ? (state.counts[severity] || 0) : state.counts.all;
     }
 
     function failedHtml() {
@@ -73,9 +100,8 @@
 
     function topHtml() {
       var html = '';
-      if (state.index) {
-        var counts = Object.assign({}, state.counts.bySeverity);
-        counts.none = state.index.length;
+      if (state.counts) {
+        var counts = Object.assign({}, state.counts, { none: state.counts.all });
         var active = state.loading === 'list' ? state.wantedSeverity : state.activeSeverity;
         html += '<div class="list-tools"><button type="button" class="sort-toggle" data-action="sort" aria-pressed="' +
           state.sorting + '">Sort</button></div>' + Renderer.filterChipsHtml(counts, active || 'none');
@@ -88,7 +114,7 @@
     function bottomHtml() {
       if (state.loading === 'page') return '<div class="list-status loading" role="status">Loading more…</div>';
       if (state.error && state.error.where === 'bottom') return failedHtml();
-      if (state.loading || !state.index) return '';
+      if (state.loading || !state.counts) return '';
       if (state.error && !state.rows.length) return '';   // a failed first page is not an empty list
       if (state.more) {
         return '<div class="list-status idle">Showing first ' + state.rows.length + ' of ' + state.total +
@@ -113,8 +139,27 @@
       return !parent || isExpanded(parent);
     }
 
+    // The host's buttons for a row. `failed` when the host threw or answered with something that is not a button.
+    function actionsOf(row) {
+      var offered;
+      var failed = false;
+      try {
+        offered = adapter.rowActions(Object.assign({}, row));
+      } catch (e) {
+        offered = null;
+      }
+      if (!Array.isArray(offered)) return { list: [], failed: true };
+      var list = offered.filter(function (action) {
+        var usable = !!action && typeof action.label === 'string' && action.label !== '' && typeof action.run === 'function';
+        if (!usable) failed = true;
+        return usable;
+      });
+      return { list: list, failed: failed };
+    }
+
     // Only feature rows get a drag handle, and only in Sort mode.
     function rowsHtml() {
+      actionsShown = {};
       return state.rows.filter(isShown).map(function (row) {
         var view = row;
         if (row.hasChildren) {
@@ -122,9 +167,16 @@
             ? { hasChildren: false, collapsed: false }
             : { collapsed: !isExpanded(row) });
         }
-        var html = Renderer.rowHtml(view);
-        if (!state.sorting || !Renderer.dragable(row)) return html;
-        return html.replace(/<\/div>$/, HANDLE_HTML + '</div>');
+        var actions = actionsOf(row);
+        actionsShown[row.id] = actions.list;
+        return Renderer.rowHtml(view, {
+          openable: true,
+          actions: actions.list.map(function (action) {
+            return { label: action.label, busy: state.busy[busyKey(row.id, action.label)] === true };
+          }),
+          error: state.rowErrors[row.id] || (actions.failed ? 'Some buttons are unavailable.' : ''),
+          handle: state.sorting && Renderer.dragable(row) ? HANDLE_HTML : ''
+        });
       }).join('');
     }
 
@@ -133,28 +185,28 @@
         rowsHtml() + '</div>' + bottomHtml();
     }
 
-    // Loads the index and the first page of one filter. On failure the previous rows stay on screen.
+    // Loads the counts and the first page of one filter. On failure the previous rows stay on screen.
     function load(severity) {
       var mine = ++seq;
       state.loading = 'list';
       state.wantedSeverity = severity;
       state.error = null;
       paint();
-      var index = call(function () { return adapter.fetchIndex(); }).then(list);
-      // The filter buttons appear as soon as the small index is here, without waiting for the page.
-      index.then(function (entries) {
+      var counts = call(function () { return adapter.fetchCounts(); }).then(asCounts);
+      // The filter buttons appear as soon as the small counts are here, without waiting for the page.
+      counts.then(function (value) {
         if (mine !== seq || state.loading !== 'list') return;
-        state.index = entries;
-        state.counts = Paging.filterCountsFromIndex(entries);
+        state.counts = value;
         paint();
       }, function () {});
-      return Promise.all([index, fetchRows(0, severity)]).then(function (replies) {
+      return Promise.all([counts, fetchRows(0, severity)]).then(function (replies) {
         if (mine !== seq) return;
-        state.index = replies[0];
-        state.counts = Paging.filterCountsFromIndex(replies[0]);
-        state.rows = replies[1];
+        var page = replies[1];
+        state.counts = page.counts;   // the page's counts come from the order file it was cut from
+        state.rows = page.rows;
+        state.rowErrors = {};
         state.activeSeverity = severity;
-        state.total = severity ? (state.counts.bySeverity[severity] || 0) : replies[0].length;
+        state.total = totalOf(severity);
         state.more = state.rows.length > 0 && state.rows.length < state.total;
         state.loading = null;
         paint();
@@ -172,10 +224,12 @@
       state.loading = 'page';
       state.error = null;
       paint();
-      return fetchRows(state.rows.length, state.activeSeverity).then(function (rows) {
+      return fetchRows(state.rows.length, state.activeSeverity).then(function (page) {
         if (mine !== seq) return;
-        state.rows = state.rows.concat(rows);
-        state.more = rows.length > 0 && state.rows.length < state.total;
+        state.rows = state.rows.concat(page.rows);
+        state.counts = page.counts;
+        state.total = totalOf(state.activeSeverity);
+        state.more = page.rows.length > 0 && state.rows.length < state.total;
         state.loading = null;
         paint();
       }, function () {
@@ -254,40 +308,64 @@
       var target = targetId === null ? null : findRow(targetId);
       if (!source || sourceId === targetId || !Renderer.dragable(source)) return false;
       if (targetId !== null && (!target || !Renderer.dragable(target))) return false;
+      // The end of the loaded rows is the end of the ranking only when every row is loaded.
+      if (targetId === null && (state.more || state.activeSeverity)) return false;
 
-      // The order sent covers every feature of the index, not only the loaded page, so no rank is lost.
-      var known = (state.index || []).filter(Renderer.dragable).map(function (r) { return r.id; });
-      if (known.indexOf(sourceId) < 0 || (targetId !== null && known.indexOf(targetId) < 0)) {
-        known = state.rows.filter(Renderer.dragable).map(function (r) { return r.id; });
-      }
-      var ids = moveId(known, sourceId, targetId);
+      // Only the features on screen are sent. The host writes them back into the places they held
+      // (WorkQueueListPaging.mergeFeatureOrder), so a feature on a later page keeps its rank.
+      var ids = moveId(state.rows.filter(Renderer.dragable).map(function (r) { return r.id; }), sourceId, targetId);
 
-      var previous = { rows: state.rows, index: state.index };
+      var previous = state.rows;
       var block = blockOf(state.rows, source);
       var rest = state.rows.filter(function (r) { return block.indexOf(r) < 0; });
       var at = target ? rest.indexOf(blockOf(state.rows, target)[0]) : rest.length;
       rest.splice.apply(rest, [at, 0].concat(block));
       state.rows = renumber(rest, state.rows);
-      if (state.index) {
-        var byId = {};
-        state.index.forEach(function (r) { byId[r.id] = r; });
-        var next = 0;
-        state.index = state.index.map(function (r) {
-          return Renderer.dragable(r) && ids.indexOf(r.id) >= 0 ? byId[ids[next++]] : r;
-        });
-      }
       state.error = null;
       paint();
 
       // The new order is sent at once; a rejected save restores the previous order.
-      return new Promise(function (resolve) { resolve(adapter.postOrder(ids.slice())); })
+      return call(function () { return adapter.reorderFeatures(ids.slice()); })
         .then(null, function () {
-          state.rows = previous.rows;
-          state.index = previous.index;
+          state.rows = previous;
           state.error = { message: 'Could not save the new order.', where: 'top',
                           retry: function () { state.error = null; return drop(sourceId, targetId); } };
           paint();
         });
+    }
+
+    function busyKey(id, label) {
+      return JSON.stringify([id, label]);
+    }
+
+    // Opens a row in the host. A failure is said on the row; tapping again tries again.
+    function open(row) {
+      // A success redraws nothing, so an earlier failure is taken off the row before trying again.
+      if (state.rowErrors[row.id]) {
+        delete state.rowErrors[row.id];
+        paint();
+      }
+      call(function () { return adapter.openRow(Object.assign({}, row)); }).then(null, function () {
+        state.rowErrors[row.id] = 'Could not open this row.';
+        paint();
+      });
+    }
+
+    // Runs a host button once: it stays disabled until the host's promise settles.
+    function runAction(row, action) {
+      var key = busyKey(row.id, action.label);
+      if (state.busy[key]) return;
+      state.busy[key] = true;
+      delete state.rowErrors[row.id];
+      paint();
+      call(function () { return action.run(Object.assign({}, row)); }).then(function () {
+        delete state.busy[key];
+        paint();
+      }, function () {
+        delete state.busy[key];
+        state.rowErrors[row.id] = action.label + ' failed.';
+        paint();
+      });
     }
 
     // The closest element, from `el` up to the root, that carries the attribute.
@@ -338,15 +416,31 @@
         return;
       }
       var row = findRow(rowIdOf(e.target));
-      if (!row || !row.hasChildren || state.activeSeverity) return;
-      expanded[row.id] = !isExpanded(row);
-      paint();
+      if (!row) return;
+      if (action === 'open') { open(row); return; }
+      if (action === 'row-action') {
+        var button = (actionsShown[row.id] || [])[Number(attr(control, 'data-index'))];
+        if (button) runAction(row, button);
+        return;
+      }
+      // Anywhere else on the row: a parent opens and closes, any other row opens in the host.
+      if (row.hasChildren && !state.activeSeverity) {
+        expanded[row.id] = !isExpanded(row);
+        paint();
+      } else {
+        open(row);
+      }
     });
 
-    return { render: function () { return load(null); }, drop: drop };
+    // render() loads the filter on screen again (the whole list the first time): the host calls it on its own events.
+    function render() {
+      return load(state.loading === 'list' ? state.wantedSeverity : state.activeSeverity);
+    }
+
+    return { render: render, drop: drop };
   }
 
-  var api = { createListView: createListView };
+  var api = { createListView: createListView, ADAPTER_CALLS: ADAPTER_CALLS.slice() };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.ListView = api;
 })();

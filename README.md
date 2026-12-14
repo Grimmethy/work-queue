@@ -1,6 +1,6 @@
 # work-queue
 
-One ranked work queue for every kind of task, built as a public module. So far it has the row model and the list view.
+One ranked work queue for every kind of task, built as a public module. It has the row model, the list view and the contract a host supplies.
 
 ## Row model
 
@@ -11,22 +11,84 @@ One ranked work queue for every kind of task, built as a public module. So far i
 
 ## List view
 
-`src/list-view.js` shows the rows as a phone-first list: filter buttons with counts, a page of rows at a time (50 unless the host says otherwise), parents that open and close, a Retry button on a failed fetch, and a Sort mode in which features (only) are dragged. Load `row-model.js`, `list-renderer.js`, `list-paging.js` and `list-view.js` as classic scripts, with `list-view.css`. `ListView.createListView({ root, pageLimit }, adapter).render()` draws it; the header of `list-view.js` names the adapter calls it uses.
+`src/list-view.js` shows the rows as a phone-first list: filter buttons with counts, a page of rows at a time (50 unless the host says otherwise), parents that open and close, the host's buttons on each row, a Retry button on a failed fetch, and a Sort mode in which features (only) are dragged. Tapping a row's name opens it in the host. Tapping anywhere else on a row opens it too, except on a parent, where it shows or hides the items under it.
+
+Load `row-model.js`, `list-renderer.js`, `list-paging.js` and `list-view.js` as classic scripts, in that order, with `list-view.css`. Then:
+
+```js
+const view = ListView.createListView({ root: element, pageLimit: 50 }, adapter);
+view.render();   // draws the list; call it again on the host's own events to read the current filter afresh
+```
+
+`root` is an empty element in the host's page; `pageLimit` is optional. The list is redrawn only by `render()`, a tap or a drop. `render()` starts again from the first page of the filter on screen.
 
 ## Host adapter contract
 
-Placeholder. A host connects its own task sources to the queue through an adapter. The calls an adapter has to provide are not defined yet and will be written here.
+A host connects its task sources to the list with one object of five functions. The list reads nothing else from the page: only its `root` element (and, for a drag, `root.ownerDocument.elementFromPoint`).
 
-## Tests
+| Function | Takes | Returns |
+|---|---|---|
+| `fetchPage(filter, offset, limit)` | `filter`: `null` (all rows) or `'red'`, `'orange'`, `'yellow'`, `'muted'`; `offset`: integer from 0; `limit`: positive integer | `Page`, or a promise of it: `{ rows: Row[], counts: Counts }`. `rows` is the slice `offset` to `offset + limit` of the display rows that pass the filter, in list order |
+| `fetchCounts()` | nothing | `Counts`, or a promise of it, read from a small index so that the filter buttons appear before the first page |
+| `reorderFeatures(order)` | `order`: `string[]`, the ids of the features on screen, best first | nothing, or a promise. Features only: tasks and fixes are never in it |
+| `rowActions(row)` | `row`: `Row` | `Action[]` at once (not a promise); `[]` for no buttons. Asked again at every redraw, so keep it cheap |
+| `openRow(row)` | `row`: `Row` | nothing, or a promise |
 
-No build step and no dependencies.
+Types:
+
+- `Row`: `{ id: string, kind: 'feature' | 'fix' | 'task', parent: string | null, number: string, depth: 0 | 1, severity: 'red' | 'orange' | 'yellow' | 'muted' | null, chip: string | null, reason: string, name: string, collapsed: boolean, hasChildren: boolean }`. This is what `WorkQueueRows.buildRows` returns. A host may add fields of its own; `rowActions` and `openRow` get a copy of the row with them.
+- `Counts`: `{ all: integer, red?: integer, orange?: integer, yellow?: integer, muted?: integer }`, over the whole order file, not one page. A missing colour counts as 0. `WorkQueueListPaging.countsOf(rows)` makes it.
+- `Action`: `{ label: string, run: function(row) }`. `run` may return a promise; its button stays disabled until that settles. The host calls `render()` when the action has changed the queue.
+
+`order` holds only the features on screen, so a host must not save it as the whole ranking. The listed ids take, in their new order, the places those same ids held, and every other feature keeps its place:
+
+```js
+reorderFeatures: (order) => save(WorkQueueListPaging.mergeFeatureOrder(currentRanking, order))
+```
+
+What a person sees when something fails:
+
+- A missing adapter function: `createListView` throws an error that names every missing one, shows the same text in `root`, and draws no list.
+- `fetchCounts` or `fetchPage` throws, rejects or answers in another shape: a message with a Retry button; the rows already on screen stay.
+- `reorderFeatures` throws or rejects: the old order comes back, with a message and Retry.
+- `openRow` or an action's `run` throws or rejects: the row says so; tapping again tries again.
+- `rowActions` throws or returns something that is not a list of actions: the row says some buttons are unavailable and keeps the usable ones.
+
+## Releases and pinned copies
+
+Each host keeps its own copy of the module in its own repository and updates it deliberately. Nothing is downloaded at run time and there is no build step.
+
+The version is in the `VERSION` file (and `package.json`). A release is that version tagged `v<version>` on the main branch:
 
 ```
-node --test
-npm run test:browser
+git tag -a v0.1.0 -m "work-queue 0.1.0"
+git push origin v0.1.0
 ```
 
-`test:browser` taps and drags the list in a headless Chromium-based browser at 375 px against a local stub with 2000 rows. `BROWSER_BIN` names the browser and `SHOTS` a folder for screenshots.
+To make or update a host's copy, run the copy script from a checkout of the release:
+
+```
+git checkout v0.1.0
+node scripts/vendor.js <host repository>/<folder for the copy>
+```
+
+It copies `row-model.js`, `list-renderer.js`, `list-paging.js`, `list-view.js`, `list-view.css` and `LICENSE` into the folder and writes `VERSION` there. Commit the folder in the host. If the copy fails, the script names the file and `VERSION` reads `(copy incomplete)`: fix the cause and run it again. A file that a later release no longer ships stays in the folder until someone removes it.
+
+## Mounting in a host
+
+The stylesheet's class names (`.row`, `.chip`, `.filter-chip` and the rest) have no prefix and it sets `box-sizing` for the whole page: check them against the host's own styles when mounting.
+
+### The agent-manager dashboard: a core script on a page of the Queue group
+
+1. `node scripts/vendor.js <agent-manager>/python/dashboard/static/js/work-queue`
+2. In `python/dashboard/templates/index.html`, add the stylesheet and, after the other core scripts, the four scripts from `/static/js/work-queue/`.
+3. Add a page to the Queue group of the sidebar. Its script is a core script of the dashboard: it holds the adapter (the dashboard's own data routes, row buttons and task panel), calls `createListView` on an empty element of the page, and calls `render()` when the page is opened and on the dashboard's queue events.
+
+### Feature Forge: a script on its page
+
+1. `node scripts/vendor.js <feature-forge>/web/work-queue`
+2. In `web/index.html`, add `work-queue/list-view.css` and the four scripts `work-queue/*.js`.
+3. Write the adapter on the page: `fetchPage` and `fetchCounts` answer with features only, `reorderFeatures` merges into the saved feature order, `rowActions` offers Feature Forge's buttons and `openRow` opens the entry. Call `render()` on the page's own events.
 
 ## Licence
 
