@@ -1,0 +1,88 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const { createListView } = require('../src/list-view.js');
+
+const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'src', 'list-view.js'), 'utf8');
+
+const ROWS = [
+  { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+  { id: 't1', kind: 'task', parent: 'f1', number: '1.1', depth: 1, severity: null, chip: null, reason: '', collapsed: false },
+  { id: 'f2', kind: 'feature', parent: null, number: '2', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+  { id: 'f3', kind: 'feature', parent: null, number: '3', depth: 0, severity: 'none', chip: null, reason: '', collapsed: false },
+];
+
+function stubRoot() {
+  return {
+    innerHTML: '',
+    listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+  };
+}
+
+function stubAdapter(rows) {
+  const calls = { postOrder: [] };
+  return {
+    calls,
+    fetchIndex: async () => rows,
+    fetchPage: async (offset, limit) => rows.slice(offset, offset + limit),
+    postOrder: (ids) => { calls.postOrder.push(ids.slice()); return Promise.resolve(); },
+  };
+}
+
+test('a feature drop calls postOrder with the new feature order', async () => {
+  const adapter = stubAdapter(ROWS);
+  const view = createListView({ root: stubRoot(), pageLimit: 50 }, adapter);
+  await view.render();
+  await view.drop('f1', 'f3');
+  assert.strictEqual(adapter.calls.postOrder.length, 1);
+  assert.deepStrictEqual(adapter.calls.postOrder[0], ['f2', 'f1', 'f3']);
+});
+
+test('a task drop does not call postOrder', async () => {
+  const adapter = stubAdapter(ROWS);
+  const view = createListView({ root: stubRoot(), pageLimit: 50 }, adapter);
+  await view.render();
+  const result = await view.drop('t1', 'f2');
+  assert.strictEqual(result, false);
+  assert.strictEqual(adapter.calls.postOrder.length, 0);
+});
+
+test('only feature rows get a drag handle', async () => {
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(ROWS));
+  await view.render();
+  assert.strictEqual(root.innerHTML.split('data-drag-handle').length - 1, 3);
+  const taskRow = root.innerHTML.match(/<div class="row[^"]*" data-id="t1".*?<\/div>/)[0];
+  assert.doesNotMatch(taskRow, /data-drag-handle/);
+});
+
+test('a failed fetch shows an inline error with Retry and keeps the previous rows', async () => {
+  const root = stubRoot();
+  const adapter = stubAdapter(ROWS);
+  const view = createListView({ root, pageLimit: 50 }, adapter);
+  await view.render();
+  adapter.fetchIndex = async () => { throw new Error('boom'); };
+  await view.render();
+  assert.match(root.innerHTML, /class="retry"/);
+  assert.match(root.innerHTML, /data-id="f1"/);
+});
+
+test('the view source has no timers and no while loops', () => {
+  assert.doesNotMatch(SOURCE, /setInterval|setTimeout|while\s*\(/);
+});
+
+test('the browser script defines globalThis.ListView when loaded without module', () => {
+  const context = {
+    WorkQueueRenderer: require('../src/list-renderer.js'),
+    WorkQueueListPaging: require('../src/list-paging.js'),
+  };
+  vm.createContext(context);
+  vm.runInContext(SOURCE, context);
+  assert.strictEqual(typeof context.ListView.createListView, 'function');
+});
