@@ -67,3 +67,21 @@ test('filterChipsHtml renders all severity filters with counts', () => {
   assert.ok(html.includes('active'), 'Should contain active class for red');
   assert.ok(html.includes('count'), 'Should contain count spans');
 });
+
+test('a named row shows its name after the number', () => {
+  const html = rowHtml({ id: 'f1', kind: 'feature', depth: 0, number: '1', severity: null, chip: null, collapsed: false, name: 'Alpha' });
+  assert.ok(html.includes('<span class="row-number">1</span><span class="row-name">Alpha</span>'), html);
+});
+
+test('a row with no name renders no name element', () => {
+  const html = rowHtml({ id: 'f1', kind: 'feature', depth: 0, number: '1', severity: null, chip: null, collapsed: false });
+  assert.ok(!html.includes('row-name'), html);
+});
+
+test('a name with < and & is HTML-escaped, and so are the chip and id', () => {
+  const html = rowHtml({ id: 'a&b', kind: 'fix', depth: 0, number: '2', severity: 'red', chip: '<i>BLOCKING</i>', collapsed: false, name: 'a < b & c' });
+  assert.ok(html.includes('a &lt; b &amp; c'), html);
+  assert.ok(html.includes('&lt;i&gt;BLOCKING&lt;/i&gt;'), html);
+  assert.ok(html.includes('data-id="a&amp;b"'), html);
+  assert.ok(!html.includes('a < b'), html);
+});

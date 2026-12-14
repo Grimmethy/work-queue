@@ -109,6 +109,7 @@
         severity: severityOf(e.row),
         chip: null,
         reason: typeof e.row.reason === 'string' ? e.row.reason : '',
+        name: typeof e.row.name === 'string' ? e.row.name : '',
         collapsed: false
       };
       e.out = out;

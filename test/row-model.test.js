@@ -109,7 +109,7 @@ test('one malformed row does not throw, is shown plain where it was, and counts 
   const out = buildRows({ rows: [feature('f1'), { id: 'bad', kind: 'fix', parent: 7, severity: 'red' }, feature('f2')] });
   assert.equal(out.note.malformed, 1);
   assert.deepEqual(lines(out), ['1 f1', '2 bad', '3 f2']);
-  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', collapsed: false });
+  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', name: '', collapsed: false });
 });
 
 test('every kind of unreadable row is shown plain and counted, never thrown', () => {
@@ -149,4 +149,15 @@ test('loads as a classic browser script, using no I/O, clock or timer', () => {
   vm.runInContext(source, context);
   assert.equal(context.WorkQueueRows.buildRows({ rows: [feature('f')] }).rows[0].number, '1');
   assert.doesNotMatch(source, /require\(|setTimeout|setInterval|Date\b|Math\.random|fetch\(/);
+});
+
+test('a named row keeps its name, and a row without one gets an empty name', () => {
+  const out = buildRows({ rows: [feature('f', { name: 'Alpha' }), feature('g')] });
+  assert.equal(byId(out, 'f').name, 'Alpha');
+  assert.equal(byId(out, 'g').name, '');
+});
+
+test('a name with < and & is kept verbatim in the model; escaping happens in the renderer', () => {
+  const out = buildRows({ rows: [feature('f', { name: 'a < b & c' })] });
+  assert.equal(out.rows[0].name, 'a < b & c');
 });

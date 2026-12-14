@@ -10,6 +10,16 @@
   var chipFor = WorkQueueRows.chipFor;
   var severityOf = WorkQueueRows.severityOf;
 
+  // Escape text for safe insertion into HTML text or a quoted attribute.
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   // Render a filter chip (severity key) as an HTML span.
   function chipHtml(key, label, count, active) {
     var cls = 'filter-chip' + (key === active ? ' active' : '') + (count === 0 ? ' empty' : '');
@@ -38,10 +48,14 @@
     var severityClass = severity ? ' severity-' + severity : '';
     var collapsedClass = row.collapsed ? ' collapsed' : '';
     var draggableClass = row.kind === 'feature' ? ' draggable' : '';
-    var html = '<div class="row' + severityClass + collapsedClass + draggableClass + '" data-id="' + row.id + '" data-kind="' + row.kind + '" data-depth="' + row.depth + '">';
-    html += '<span class="row-number">' + row.number + '</span>';
+    var name = typeof row.name === 'string' ? row.name : '';
+    var html = '<div class="row' + severityClass + collapsedClass + draggableClass + '" data-id="' + escapeHtml(row.id) + '" data-kind="' + row.kind + '" data-depth="' + row.depth + '">';
+    html += '<span class="row-number">' + escapeHtml(row.number) + '</span>';
+    if (name) {
+      html += '<span class="row-name">' + escapeHtml(name) + '</span>';
+    }
     if (chip) {
-      html += '<span class="chip">' + chip + '</span>';
+      html += '<span class="chip">' + escapeHtml(chip) + '</span>';
     }
     html += '</div>';
     return html;
