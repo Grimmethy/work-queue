@@ -4,6 +4,7 @@
   "description": "One ranked work queue for every kind of task",
   "license": "MIT",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "test:browser": "node browser-check/list-375.js"
   }
 }
