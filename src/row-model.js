@@ -109,7 +109,9 @@
         severity: severityOf(e.row),
         chip: null,
         reason: typeof e.row.reason === 'string' ? e.row.reason : '',
-        collapsed: false
+        name: typeof e.row.name === 'string' ? e.row.name : '',
+        collapsed: false,
+        hasChildren: e.children.length > 0
       };
       e.out = out;
       list.push(out);
@@ -138,7 +140,7 @@
     return { rows: list, note: note };
   }
 
-  var api = { buildRows: buildRows, severityOf: severityOf };
+  var api = { buildRows: buildRows, severityOf: severityOf, chipFor: chipFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.WorkQueueRows = api;
 })();
