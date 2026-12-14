@@ -70,6 +70,10 @@
   margin-left: 4px;
 }
 
+.drag-handle {
+  touch-action: none;
+}
+
 .list-status {
   overflow-wrap: break-word;
 }

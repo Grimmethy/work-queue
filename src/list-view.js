@@ -188,10 +188,16 @@
     host.root.addEventListener('pointerdown', function (e) {
       if (attr(e.target, 'data-drag-handle')) dragging = rowIdOf(e.target);
     });
+    // The release point decides the drop target: a touch keeps delivering pointerup to the element it started on.
+    function rowUnderPoint(e) {
+      var doc = host.root.ownerDocument;
+      if (!doc || typeof doc.elementFromPoint !== 'function') return null;
+      return rowIdOf(doc.elementFromPoint(e.clientX, e.clientY));
+    }
     host.root.addEventListener('pointerup', function (e) {
       var from = dragging;
       dragging = null;
-      var to = rowIdOf(e.target);
+      var to = rowUnderPoint(e);
       if (from && to) drop(from, to);
     });
     host.root.addEventListener('click', function (e) {

@@ -89,6 +89,35 @@ test('tapping a parent row shows its child, then hides it on the next tap', asyn
   assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
 });
 
+test('a touch drop releases over the feature row under the pointer, not the handle it started on', async () => {
+  const adapter = stubAdapter(ROWS);
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, adapter);
+  await view.render();
+  const f1 = { getAttribute: (n) => (n === 'data-id' ? 'f1' : null), parentNode: root };
+  const f3 = { getAttribute: (n) => (n === 'data-id' ? 'f3' : null), parentNode: root };
+  const handle = { getAttribute: (n) => (n === 'data-drag-handle' ? '1' : null), parentNode: f1 };
+  root.ownerDocument = { elementFromPoint: (x, y) => (x === 120 && y === 300 ? f3 : null) };
+  root.listeners.pointerdown({ target: handle });
+  root.listeners.pointerup({ target: handle, clientX: 120, clientY: 300 });
+  assert.strictEqual(adapter.calls.postOrder.length, 1);
+  assert.deepStrictEqual(adapter.calls.postOrder[0], ['f2', 'f1', 'f3']);
+});
+
+test('a touch drop released over a task row does not call postOrder', async () => {
+  const adapter = stubAdapter(ROWS);
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, adapter);
+  await view.render();
+  const f1 = { getAttribute: (n) => (n === 'data-id' ? 'f1' : null), parentNode: root };
+  const t1 = { getAttribute: (n) => (n === 'data-id' ? 't1' : null), parentNode: root };
+  const handle = { getAttribute: (n) => (n === 'data-drag-handle' ? '1' : null), parentNode: f1 };
+  root.ownerDocument = { elementFromPoint: () => t1 };
+  root.listeners.pointerdown({ target: handle });
+  root.listeners.pointerup({ target: handle, clientX: 5, clientY: 5 });
+  assert.strictEqual(adapter.calls.postOrder.length, 0);
+});
+
 test('the view source has no timers and no while loops', () => {
   assert.doesNotMatch(SOURCE, /setInterval|setTimeout|while\s*\(/);
 });
