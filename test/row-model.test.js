@@ -79,6 +79,13 @@ test('parents are collapsed by default except a parent with a red or orange chil
   assert.deepEqual(['f1', 'f2', 'f3', 'f4'].map((id) => byId(out, id).collapsed), [true, false, false, false]);
 });
 
+test('a parent row is marked hasChildren true and a leaf false', () => {
+  const out = buildRows({ rows: three() });
+  assert.strictEqual(byId(out, 'f2').hasChildren, true);
+  assert.strictEqual(byId(out, 'f1').hasChildren, false);
+  assert.strictEqual(byId(out, 't1').hasChildren, false);
+});
+
 test('all four severities carry a text chip', () => {
   const out = buildRows({ rows: ['red', 'orange', 'yellow', 'muted'].map((severity) => fix(severity, { severity })) });
   assert.deepEqual(out.rows.map((r) => [r.severity, r.chip]),
@@ -109,7 +116,7 @@ test('one malformed row does not throw, is shown plain where it was, and counts 
   const out = buildRows({ rows: [feature('f1'), { id: 'bad', kind: 'fix', parent: 7, severity: 'red' }, feature('f2')] });
   assert.equal(out.note.malformed, 1);
   assert.deepEqual(lines(out), ['1 f1', '2 bad', '3 f2']);
-  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', name: '', collapsed: false });
+  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', name: '', collapsed: false, hasChildren: false });
 });
 
 test('every kind of unreadable row is shown plain and counted, never thrown', () => {

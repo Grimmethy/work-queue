@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { filterChipsHtml, rowHtml, childrenHtml, dragable } = require('../src/list-renderer.js');
+const { filterChipsHtml, rowHtml, dragable } = require('../src/list-renderer.js');
 
 test('a red row contains its chip text in the rendered HTML', () => {
   const row = {
@@ -21,29 +21,11 @@ test('a red row contains its chip text in the rendered HTML', () => {
   assert.ok(html.includes('severity-red'), 'HTML should contain the severity-red class');
 });
 
-test('a collapsed parent has no child markup until expanded', () => {
-  const parent = {
-    id: 'f1',
-    kind: 'feature',
-    parent: null,
-    number: '1',
-    depth: 0,
-    severity: null,
-    chip: null,
-    reason: '',
-    collapsed: true
-  };
-
-  // Collapsed state: no children markup
-  const collapsedState = { expandState: false };
-  const collapsedHtml = childrenHtml(parent, collapsedState);
-  assert.equal(collapsedHtml, '', 'Collapsed parent should return empty string');
-
-  // Expanded state: children markup present
-  const expandedState = { f1: true };
-  const expandedHtml = childrenHtml(parent, expandedState);
-  assert.ok(expandedHtml.includes('children-container'), 'Expanded parent should contain children-container div');
-  assert.ok(expandedHtml.includes('f1'), 'Should reference the parent id');
+test('a parent row carries aria-expanded from its collapsed state', () => {
+  const base = { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: null, chip: null, reason: '', hasChildren: true };
+  assert.ok(rowHtml({ ...base, collapsed: true }).includes('aria-expanded="false"'));
+  assert.ok(rowHtml({ ...base, collapsed: false }).includes('aria-expanded="true"'));
+  assert.ok(!rowHtml({ ...base, collapsed: false, hasChildren: false }).includes('aria-expanded'));
 });
 
 test('only features are draggable', () => {

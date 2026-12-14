@@ -49,7 +49,7 @@
     var collapsedClass = row.collapsed ? ' collapsed' : '';
     var draggableClass = row.kind === 'feature' ? ' draggable' : '';
     var name = typeof row.name === 'string' ? row.name : '';
-    var html = '<div class="row' + severityClass + collapsedClass + draggableClass + '" data-id="' + escapeHtml(row.id) + '" data-kind="' + row.kind + '" data-depth="' + row.depth + '">';
+    var html = '<div class="row' + severityClass + collapsedClass + draggableClass + '" data-id="' + escapeHtml(row.id) + '" data-kind="' + row.kind + '" data-depth="' + row.depth + '"' + (row.hasChildren ? ' aria-expanded="' + (row.collapsed ? 'false' : 'true') + '"' : '') + '>';
     html += '<span class="row-number">' + escapeHtml(row.number) + '</span>';
     if (name) {
       html += '<span class="row-name">' + escapeHtml(name) + '</span>';
@@ -61,24 +61,12 @@
     return html;
   }
 
-  // Render children of a parent row, if expanded.
-  // parent: { id, kind, parent, number, depth, severity, chip, reason, collapsed }
-  // expandState: { [parentId]: boolean } mapping parent id to expanded state
-  function childrenHtml(parent, expandState) {
-    if (!expandState || !expandState[parent.id]) {
-      return '';
-    }
-    // In a real implementation, this would fetch children from the data store.
-    // For now, return a placeholder indicating the expand/collapse toggle.
-    return '<div class="children-container" data-parent-id="' + parent.id + '"></div>';
-  }
-
   // Check if a row is draggable (only features).
   function dragable(row) {
     return !!(row && row.kind === 'feature');
   }
 
-  var api = { filterChipsHtml: filterChipsHtml, rowHtml: rowHtml, childrenHtml: childrenHtml, dragable: dragable };
+  var api = { filterChipsHtml: filterChipsHtml, rowHtml: rowHtml, dragable: dragable };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.WorkQueueRenderer = api;
 })();

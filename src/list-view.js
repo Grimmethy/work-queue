@@ -49,10 +49,23 @@
       return '<div class="list-status idle">' + text + '</div>';
     }
 
+    // A parent starts from the row model's `collapsed` and keeps the tapped choice across repaints.
+    var expanded = {};
+    function isExpanded(row) {
+      return Object.prototype.hasOwnProperty.call(expanded, row.id) ? expanded[row.id] : !row.collapsed;
+    }
+    // A child row is shown only while its parent is expanded.
+    function isShown(row) {
+      if (!row.parent) return true;
+      var parent = findRow(row.parent);
+      return !parent || isExpanded(parent);
+    }
+
     // Only feature rows get a drag handle; tasks and fixes render exactly as the renderer builds them.
     function rowsHtml() {
-      return state.rows.map(function (row) {
-        var html = Renderer.rowHtml(row);
+      return state.rows.filter(isShown).map(function (row) {
+        var view = row.hasChildren ? Object.assign({}, row, { collapsed: !isExpanded(row) }) : row;
+        var html = Renderer.rowHtml(view);
         if (!Renderer.dragable(row)) return html;
         return html.replace(/<\/div>$/, HANDLE_HTML + '</div>');
       }).join('');
@@ -151,7 +164,12 @@
       if (from && to) drop(from, to);
     });
     host.root.addEventListener('click', function (e) {
-      if (attr(e.target, 'data-action') === 'retry') refresh();
+      if (attr(e.target, 'data-action') === 'retry') { refresh(); return; }
+      if (attr(e.target, 'data-drag-handle')) return;
+      var row = findRow(rowIdOf(e.target));
+      if (!row || !row.hasChildren) return;
+      expanded[row.id] = !isExpanded(row);
+      paint();
     });
 
     return { render: refresh, drop: drop };

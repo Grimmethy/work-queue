@@ -110,7 +110,8 @@
         chip: null,
         reason: typeof e.row.reason === 'string' ? e.row.reason : '',
         name: typeof e.row.name === 'string' ? e.row.name : '',
-        collapsed: false
+        collapsed: false,
+        hasChildren: e.children.length > 0
       };
       e.out = out;
       list.push(out);

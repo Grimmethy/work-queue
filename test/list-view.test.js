@@ -73,6 +73,22 @@ test('a failed fetch shows an inline error with Retry and keeps the previous row
   assert.match(root.innerHTML, /data-id="f1"/);
 });
 
+test('tapping a parent row shows its child, then hides it on the next tap', async () => {
+  const parentRows = [
+    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: null, chip: null, reason: '', collapsed: true, hasChildren: true },
+    { id: 't1', kind: 'task', parent: 'f1', number: '1.1', depth: 1, severity: null, chip: null, reason: '', collapsed: false, hasChildren: false },
+  ];
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(parentRows));
+  await view.render();
+  assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
+  const target = { getAttribute: (n) => (n === 'data-id' ? 'f1' : null), parentNode: root };
+  root.listeners.click({ target });
+  assert.match(root.innerHTML, /data-id="t1"/);
+  root.listeners.click({ target });
+  assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
+});
+
 test('the view source has no timers and no while loops', () => {
   assert.doesNotMatch(SOURCE, /setInterval|setTimeout|while\s*\(/);
 });
