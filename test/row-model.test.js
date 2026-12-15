@@ -1,5 +1,20 @@
 'use strict';
 
+// Mutant ledger (hand-applied to src/row-model.js in a scratch copy; each run made `node --test test/row-model.test.js` exit non-zero):
+//   M1  severityOf: 'yellow' for every non-feature kind      -- killed by 'a red fix ... / all four severities carry a text chip' and 'severityOf: the overseer value wins'
+//   M2  severityOf: critical -> orange instead of red        -- killed by 'severityOf: the overseer value wins'
+//   M3  severityOf: review/approved/waiting-merge not muted   -- killed by 'severityOf: the overseer value wins'
+//   M4  numbering: count 0 allowed as a given number         -- killed by 'a row numbered 0 does not start the numbering'
+//   M5  unmapped kind test inverted                          -- killed by 'an unmapped kind keeps its place'
+//   M6  unmapped kind still gets a colour                    -- killed by 'an unmapped kind keeps its place'
+//   M7  status copied only when absent (inverted)            -- killed by 'status is copied onto a display row only when the row has one'
+//   M8  parent not collapsed-exempt for orange child         -- killed by 'parents are collapsed by default'
+//   M9  ranked features sorted in reverse                    -- killed by 'order ranks features among themselves'
+//   M10 blocking fix nested under its feature anyway         -- killed by 'a fix under a feature nests like a task'
+//   M11 'BLOCKS #n' shown for nested red rows too            -- killed by 'a red fix that blocks nested task 2.3'
+//   M12 numbering start uses max instead of min              -- killed by 'a later page of the file keeps its numbers'
+//   M13 feature nested under a feature (parent check gone)   -- killed by 'tasks listed away from their feature'
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -167,4 +182,24 @@ test('a named row keeps its name, and a row without one gets an empty name', () 
 test('a name with < and & is kept verbatim in the model; escaping happens in the renderer', () => {
   const out = buildRows({ rows: [feature('f', { name: 'a < b & c' })] });
   assert.equal(out.rows[0].name, 'a < b & c');
+});
+
+test('an unmapped kind keeps its place, is neutral (no colour, no chip) and is counted in note.unmapped_kind', () => {
+  const out = buildRows({ rows: [feature('f1'), row('e1', 'epic', { severity: 'red', blocks: ['f1'] }), feature('f2')] });
+  assert.deepEqual(lines(out), ['1 f1', '2 e1', '3 f2']);
+  assert.equal(byId(out, 'e1').kind, 'epic');
+  assert.equal(byId(out, 'e1').severity, null);
+  assert.equal(byId(out, 'e1').chip, null);
+  assert.equal(out.note.unmapped_kind, 1);
+  assert.equal(out.note.malformed, 0);
+});
+
+test('a row numbered 0 does not start the numbering; numbering starts at 1', () => {
+  assert.deepEqual(lines(buildRows({ rows: [feature('f', { number: 0 }), feature('g')] })), ['1 f', '2 g']);
+});
+
+test('status is copied onto a display row only when the row has one', () => {
+  const out = buildRows({ rows: [feature('f', { status: 'review' }), feature('g')] });
+  assert.equal(byId(out, 'f').status, 'review');
+  assert.equal(Object.prototype.hasOwnProperty.call(byId(out, 'g'), 'status'), false);
 });
