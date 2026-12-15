@@ -6,8 +6,18 @@ One ranked work queue for every kind of task, built as a public module. It has t
 
 `src/row-model.js` is a classic script (`WorkQueueRows` in a browser, `require` in node). It does no I/O.
 
-- `buildRows({ rows, order })` takes the order file rows `{id, kind, parent, number, severity, reason, blocks}` in file order and returns `{ rows, note: { malformed } }`. Each display row is `{id, kind, parent, number, depth, severity, chip, reason, name, collapsed, hasChildren}`. `order` is optional: ranked feature ids.
+- `buildRows({ rows, order })` takes the order file rows `{id, kind, parent, number, severity, reason, blocks}` in file order and returns `{ rows, note: { malformed, unmapped_kind } }`. Each display row is `{id, kind, parent, number, depth, severity, chip, reason, name, collapsed, hasChildren}`, plus `status` when the input row has one. The known kinds are `feature`, `fix`, `task`, `lane`, `hub` and `adhoc`. A row of any other kind is kept, counted in `unmapped_kind` and shown neutral (no colour, no chip). `order` is optional: ranked feature ids.
 - `severityOf(row)` returns `red`, `orange`, `yellow`, `muted` or `null`. A row's own `severity` wins (`none` means plain). Without one it reads `status` (`review`, `approved`, `waiting-merge` give `muted`), `critical`, `premium`, `blocksTopRanked`, `stageCannotComplete` and `blocks`.
+
+## Queue filters
+
+`src/queue-filter.js` is a classic script (`WorkQueueFilter` in a browser, `require` in node). It does no I/O and draws nothing: a host draws its own filter buttons from it. The list view below offers the colour filters only.
+
+- `FILTERS`: the eleven filter keys in button order: `pending`, `drafting`, `review`, `approved`, `blocked`, `needs-clarification`, `coordinating` (Hub Tasks), `awaiting-confirm`, `done`, `adhoc`, `fixes`.
+- `kindOf(row)`: the row's kind, or `unknown`.
+- `matchesFilter(row, filter)`: by the row's `status` (one status or a list) and kind. `queued` counts as pending and `waiting-merge` as done; a `hub` row is also a Hub Task, an `adhoc` row also Adhoc and a `fix` row also Fixes. No filter, or one the module does not know, matches every row.
+- `countFilters(rows)`: `{ all, ...one count for every filter }`.
+- `searchRows(rows, query)`: the rows that hold every word of the query in `id`, `name`, `title`, `reason`, `chip` or `number`.
 
 ## List view
 
@@ -36,7 +46,7 @@ A host connects its task sources to the list with one object of five functions. 
 
 Types:
 
-- `Row`: `{ id: string, kind: 'feature' | 'fix' | 'task', parent: string | null, number: string, depth: 0 | 1, severity: 'red' | 'orange' | 'yellow' | 'muted' | null, chip: string | null, reason: string, name: string, collapsed: boolean, hasChildren: boolean }`. This is what `WorkQueueRows.buildRows` returns. A host may add fields of its own; `rowActions` and `openRow` get a copy of the row with them.
+- `Row`: `{ id: string, kind: 'feature' | 'fix' | 'task' | 'lane' | 'hub' | 'adhoc', parent: string | null, number: string, depth: 0 | 1, severity: 'red' | 'orange' | 'yellow' | 'muted' | null, chip: string | null, reason: string, name: string, collapsed: boolean, hasChildren: boolean, status?: string | string[] }`. This is what `WorkQueueRows.buildRows` returns. A host may add fields of its own; `rowActions` and `openRow` get a copy of the row with them.
 - `Counts`: `{ all: integer, red?: integer, orange?: integer, yellow?: integer, muted?: integer }`, over the whole order file, not one page. A missing colour counts as 0. `WorkQueueListPaging.countsOf(rows)` makes it.
 - `Action`: `{ label: string, run: function(row) }`. `run` may return a promise; its button stays disabled until that settles. The host calls `render()` when the action has changed the queue.
 
@@ -72,7 +82,7 @@ git checkout v0.1.0
 node scripts/vendor.js <host repository>/<folder for the copy>
 ```
 
-It copies `row-model.js`, `list-renderer.js`, `list-paging.js`, `list-view.js`, `list-view.css` and `LICENSE` into the folder and writes `VERSION` there. Commit the folder in the host. If the copy fails, the script names the file and `VERSION` reads `(copy incomplete)`: fix the cause and run it again. A file that a later release no longer ships stays in the folder until someone removes it.
+It copies `row-model.js`, `list-renderer.js`, `list-paging.js`, `queue-filter.js`, `list-view.js`, `list-view.css` and `LICENSE` into the folder and writes `VERSION` there. Commit the folder in the host. If the copy fails, the script names the file and `VERSION` reads `(copy incomplete)`: fix the cause and run it again. A file that a later release no longer ships stays in the folder until someone removes it.
 
 ## Mounting in a host
 
