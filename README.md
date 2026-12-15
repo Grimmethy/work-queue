@@ -71,14 +71,14 @@ Each host keeps its own copy of the module in its own repository and updates it 
 The version is in the `VERSION` file (and `package.json`). A release is that version tagged `v<version>` on the main branch:
 
 ```
-git tag -a v0.1.0 -m "work-queue 0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0 -m "work-queue 0.2.0"
+git push origin v0.2.0
 ```
 
 To make or update a host's copy, run the copy script from a checkout of the release:
 
 ```
-git checkout v0.1.0
+git checkout v0.2.0
 node scripts/vendor.js <host repository>/<folder for the copy>
 ```
 
