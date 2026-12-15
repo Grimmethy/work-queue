@@ -14,6 +14,7 @@ const DIST = [
   'src/row-model.js',
   'src/list-renderer.js',
   'src/list-paging.js',
+  'src/queue-filter.js',
   'src/list-view.js',
   'src/list-view.css',
   'LICENSE',

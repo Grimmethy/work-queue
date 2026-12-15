@@ -13,7 +13,7 @@ const { vendor, DIST } = require('../scripts/vendor.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim();
-const NAMES = ['LICENSE', 'list-paging.js', 'list-renderer.js', 'list-view.css', 'list-view.js', 'row-model.js'];
+const NAMES = ['LICENSE', 'list-paging.js', 'list-renderer.js', 'list-view.css', 'list-view.js', 'queue-filter.js', 'row-model.js'];
 
 function scratch(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wq-vendor-'));

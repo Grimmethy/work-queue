@@ -129,7 +129,7 @@ test('every kind of unreadable row is shown plain and counted, never thrown', ()
 });
 
 test('missing input gives an empty list', () => {
-  for (const input of [undefined, null, {}, { rows: 'x' }]) assert.deepEqual(buildRows(input), { rows: [], note: { malformed: 0 } });
+  for (const input of [undefined, null, {}, { rows: 'x' }]) assert.deepEqual(buildRows(input), { rows: [], note: { malformed: 0, unmapped_kind: 0 } });
 });
 
 test('order ranks features among themselves and leaves fixes and tasks in their places', () => {
