@@ -1,0 +1,20 @@
+# work-queue: test/
+
+<!-- wiki-index:start -->
+Back to the [[doc/index/work-queue|repo map]].
+
+## list
+
+- `test/list-paging.test.js` -- It tests nextPageRequest and filterCountsFromIndex functions with various input scenarios and assertions.
+- `test/list-renderer.test.js` -- A Node test file verifying HTML rendering functions for rows, dragability, and chip filters.
+- `test/list-view.test.js` -- A Node.js test file defining tests for a list view component with stubs and assertions.
+
+## other
+
+- `test/adapter-contract.test.js` -- A Node.js test file that drives a list-view module end-to-end with a stub adapter and verifies its five required functions.
+- `test/placeholder.test.js` -- A Node.js test file that asserts one plus one equals two.
+- `test/queue-filter.test.js` -- It tests queue-filter.js functions including FILTERS, kindOf, matchesFilter, countFilters, and searchRows.
+- `test/row-model.test.js` -- It contains JavaScript tests for a row-model module with a mutant ledger header.
+- `test/stub-fixture.test.js` -- The file tests that stub data has 2000 rows and its first page contains a collapsed feature with children and a red row.
+- `test/vendor.test.js` -- A Node.js test file verifying a vendor script copies module files and a VERSION file into a target folder.
+<!-- wiki-index:end -->
