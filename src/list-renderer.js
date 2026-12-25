@@ -85,12 +85,27 @@
     return html;
   }
 
+  // The row's chip as a span, or nothing when the row has no chip. Pure: no fallback to chipFor.
+  function rowChipHtml(row) {
+    if (!row || !row.chip) return '';
+    return '<span class="chip">' + escapeHtml(row.chip) + '</span>';
+  }
+
+  // The expand/collapse button for a row that has children, or nothing. Pure: no click handler is attached here.
+  function childExpansionHtml(row) {
+    if (!row || !row.hasChildren) return '';
+    return '<button type="button" class="row-toggle" data-action="toggle-children" aria-expanded="' +
+      (row.collapsed ? 'false' : 'true') + '" aria-label="' + (row.collapsed ? 'Show items' : 'Hide items') + '">' +
+      (row.collapsed ? '&#9656;' : '&#9662;') + '</button>';
+  }
+
   // Check if a row is draggable (only features).
   function dragable(row) {
     return !!(row && row.kind === 'feature');
   }
 
-  var api = { filterChipsHtml: filterChipsHtml, rowHtml: rowHtml, dragable: dragable };
+  var api = { filterChipsHtml: filterChipsHtml, rowHtml: rowHtml, dragable: dragable,
+              rowChipHtml: rowChipHtml, childExpansionHtml: childExpansionHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.WorkQueueRenderer = api;
 })();
