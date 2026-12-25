@@ -110,6 +110,58 @@ test('tapping a parent row shows its child, then hides it on the next tap', asyn
   assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
 });
 
+test('the parent row aria-expanded value matches the visible children after each tap', async () => {
+  const parentRows = [
+    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: null, chip: null, reason: '', collapsed: true, hasChildren: true },
+    { id: 't1', kind: 'task', parent: 'f1', number: '1.1', depth: 1, severity: null, chip: null, reason: '', collapsed: false, hasChildren: false },
+    { id: 't2', kind: 'task', parent: 'f1', number: '1.2', depth: 1, severity: null, chip: null, reason: '', collapsed: false, hasChildren: false },
+  ];
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(parentRows));
+  await view.render();
+  assert.match(root.innerHTML, /data-id="f1"[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="t2"/);
+  const target = { getAttribute: (n) => (n === 'data-id' ? 'f1' : null), parentNode: root };
+  root.listeners.click({ target });
+  assert.match(root.innerHTML, /data-id="f1"[^>]*aria-expanded="true"/);
+  assert.match(root.innerHTML, /data-id="t1"/);
+  assert.match(root.innerHTML, /data-id="t2"/);
+  root.listeners.click({ target });
+  assert.match(root.innerHTML, /data-id="f1"[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="t1"/);
+  assert.doesNotMatch(root.innerHTML, /data-id="t2"/);
+});
+
+test('a tap on a leaf row (no children) leaves the rendered row set unchanged', async () => {
+  const leafRows = [
+    { id: 'f1', kind: 'feature', parent: null, number: '1', depth: 0, severity: null, chip: null, reason: '', collapsed: false, hasChildren: false },
+    { id: 'f2', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', collapsed: false, hasChildren: false },
+  ];
+  const root = stubRoot();
+  const adapter = stubAdapter(leafRows);
+  const view = createListView({ root, pageLimit: 50 }, adapter);
+  await view.render();
+  const before = root.innerHTML;
+  const idsBefore = shownIds(root);
+  const target = { getAttribute: (n) => (n === 'data-id' ? 'f1' : null), parentNode: root };
+  root.listeners.click({ target });
+  await settle();
+  assert.deepStrictEqual(shownIds(root), idsBefore);
+  assert.strictEqual(root.innerHTML, before);
+});
+
+test('a tap with a row id that is not in the list changes nothing and throws nothing', async () => {
+  const root = stubRoot();
+  const view = createListView({ root, pageLimit: 50 }, stubAdapter(ROWS));
+  await view.render();
+  const before = root.innerHTML;
+  const target = { getAttribute: (n) => (n === 'data-id' ? 'no-such-row' : null), parentNode: root };
+  assert.doesNotThrow(() => root.listeners.click({ target }));
+  await settle();
+  assert.strictEqual(root.innerHTML, before);
+});
+
 test('a touch drop releases over the feature row under the pointer, not the handle it started on', async () => {
   const adapter = stubAdapter(ROWS);
   const root = stubRoot();
