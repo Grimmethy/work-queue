@@ -141,6 +141,7 @@ test('every kind of unreadable row is shown plain and counted, never thrown', ()
   assert.equal(out.note.malformed, bad.length - 1); // the first 'dup' is good
   assert.equal(out.rows.length, bad.length);
   assert.ok(out.rows.every((r) => r.severity === null && r.chip === null));
+  assert.equal(out.rows.filter((r) => r.kind === 'unreadable').length, bad.length - 1); // only the good 'dup' keeps its kind
 });
 
 test('missing input gives an empty list', () => {
