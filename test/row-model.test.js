@@ -131,7 +131,7 @@ test('one malformed row does not throw, is shown plain where it was, and counts 
   const out = buildRows({ rows: [feature('f1'), { id: 'bad', kind: 'fix', parent: 7, severity: 'red' }, feature('f2')] });
   assert.equal(out.note.malformed, 1);
   assert.deepEqual(lines(out), ['1 f1', '2 bad', '3 f2']);
-  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'feature', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', name: '', collapsed: false, hasChildren: false });
+  assert.deepEqual(byId(out, 'bad'), { id: 'bad', kind: 'unreadable', parent: null, number: '2', depth: 0, severity: null, chip: null, reason: '', name: '', collapsed: false, hasChildren: false });
 });
 
 test('every kind of unreadable row is shown plain and counted, never thrown', () => {
@@ -202,4 +202,18 @@ test('status is copied onto a display row only when the row has one', () => {
   const out = buildRows({ rows: [feature('f', { status: 'review' }), feature('g')] });
   assert.equal(byId(out, 'f').status, 'review');
   assert.equal(Object.prototype.hasOwnProperty.call(byId(out, 'g'), 'status'), false);
+});
+
+test('a row with a valid id but no kind is shown as unreadable, never as a draggable feature', () => {
+  const out = buildRows({ rows: [feature('f1'), { id: 'nk', parent: null, severity: 'none', reason: '' }] });
+  assert.equal(out.note.malformed, 1);
+  assert.notEqual(byId(out, 'nk').kind, 'feature');
+  assert.equal(byId(out, 'nk').kind, 'unreadable');
+});
+
+test('a well-formed row still reports its own kind from show()', () => {
+  const out = buildRows({ rows: [feature('f1'), task('t1', 'f1'), fix('x1')] });
+  assert.equal(byId(out, 'f1').kind, 'feature');
+  assert.equal(byId(out, 't1').kind, 'task');
+  assert.equal(byId(out, 'x1').kind, 'fix');
 });

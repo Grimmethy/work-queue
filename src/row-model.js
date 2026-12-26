@@ -105,7 +105,7 @@
     function show(e, text, depth) {
       var out = {
         id: e.id,
-        kind: e.plain ? 'feature' : e.row.kind,
+        kind: e.plain ? 'unreadable' : e.row.kind,
         parent: depth ? e.parent.id : null,
         number: text,
         depth: depth,
