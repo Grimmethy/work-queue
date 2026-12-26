@@ -6,7 +6,7 @@ Back to the [[doc/index/work-queue|repo map]].
 ## list
 
 - `test/list-paging.test.js` -- It tests nextPageRequest and filterCountsFromIndex functions with various input scenarios and assertions.
-- `test/list-renderer-builders.test.js` -- Node tests for rowChipHtml, childExpansionHtml, and dragable from list-renderer.js.
+- `test/list-renderer-builders.test.js` -- A Node test file verifying rowChipHtml, childExpansionHtml, and dragable functions from list-renderer.js.
 - `test/list-renderer.test.js` -- A Node test file verifying HTML rendering functions for rows, dragability, and chip filters.
 - `test/list-view.test.js` -- Tests for list-view.js covering drag reorder, fetch errors, and parent row expand/collapse behavior.
 
