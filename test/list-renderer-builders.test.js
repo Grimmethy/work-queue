@@ -5,6 +5,7 @@
 //   M2  rowChipHtml: span wrapper dropped                       -- killed by 'rowChipHtml wraps the chip text in a span with class chip'
 //   M3  dragable: true for any kind                             -- killed by 'dragable is true only for features'
 //   M4  childExpansionHtml: unset collapsed means collapsed     -- killed by 'childExpansionHtml is expanded when collapsed is unset'
+//   M5  childExpansionHtml: aria-label and glyph swapped for collapsed -- killed by 'childExpansionHtml labels and glyph follow the collapsed state'
 //   M6  rowChipHtml: null chip renders a chip element            -- killed by 'rowChipHtml returns nothing for a null chip'
 
 const test = require('node:test');
@@ -27,6 +28,15 @@ test('childExpansionHtml returns a button with aria-expanded from the collapsed 
 test('childExpansionHtml is expanded when collapsed is unset', () => {
   const html = childExpansionHtml({ id: 'f1', hasChildren: true });
   assert.ok(html.includes('aria-expanded="true"'), html);
+});
+
+test('childExpansionHtml labels and glyph follow the collapsed state', () => {
+  const collapsed = childExpansionHtml({ id: 'f1', hasChildren: true, collapsed: true });
+  assert.ok(collapsed.includes('aria-label="Show items"'), collapsed);
+  assert.ok(collapsed.includes('&#9656;'), collapsed);
+  const open = childExpansionHtml({ id: 'f1', hasChildren: true, collapsed: false });
+  assert.ok(open.includes('aria-label="Hide items"'), open);
+  assert.ok(open.includes('&#9662;'), open);
 });
 
 test('rowChipHtml escapes the chip text', () => {
