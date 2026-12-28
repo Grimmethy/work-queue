@@ -14,6 +14,7 @@
 //   M11 'BLOCKS #n' shown for nested red rows too            -- killed by 'a red fix that blocks nested task 2.3'
 //   M12 numbering start uses max instead of min              -- killed by 'a later page of the file keeps its numbers'
 //   M13 feature nested under a feature (parent check gone)   -- killed by 'tasks listed away from their feature'
+//   M14 show(): plain (unreadable) row keeps kind 'feature'  -- killed by 'one malformed row does not throw, is shown plain where it was, and counts 1' and 'a row with a valid id but no kind is shown as unreadable'
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
